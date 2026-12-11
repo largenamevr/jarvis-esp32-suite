@@ -1,0 +1,15 @@
+{
+  "name": "JARVIS // ESP32 Cozmo OLED Eyes + AI",
+  "version": "1.0.0",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        { "path": "./firmware/bootloader.bin", "offset": 4096 },
+        { "path": "./firmware/partition-table.bin", "offset": 32768 },
+        { "path": "./firmware/esp32_oled_eyes.bin", "offset": 65536 }
+      ]
+    }
+  ]
+}

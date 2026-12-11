@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JARVIS // ESP32 Web Flasher</title>
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<style>
+  :root {
+    --bg: #051214;
+    --panel: #071a1c;
+    --panel2: #0a2225;
+    --ink: #e8fffa;
+    --ink2: #9fd3c8;
+    --dim: #6f9e95;
+    --acc: #78ffe2;
+    --acc-ink: #032722;
+    --line: #173f3d;
+    --line-hi: #2a6e69;
+    --warn: #ffd166;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(circle at 50% 0%, #0b2b2e 0%, var(--bg) 65%);
+    color: var(--ink);
+    font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    padding: 20px 14px;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; display: grid; gap: 14px; }
+  .hero {
+    background: var(--panel);
+    border: 1px solid var(--line-hi);
+    border-radius: 12px;
+    padding: 22px;
+    display: grid;
+    grid-template-columns: 1fr 220px;
+    gap: 18px;
+    align-items: center;
+  }
+  @media (max-width: 680px) { .hero { grid-template-columns: 1fr; } }
+  .badge { display: inline-block; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--line-hi); color: var(--acc); font-size: 10px; letter-spacing: .08em; text-transform: uppercase; margin-bottom: 8px; }
+  h1 { margin: 0 0 8px; font-size: 20px; color: var(--acc); letter-spacing: .06em; }
+  p { margin: 0 0 12px; color: var(--ink2); }
+  .flash-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 10px; }
+  button, esp-web-install-button button {
+    cursor: pointer;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    padding: 10px 16px;
+    border-radius: 8px;
+    border: 1px solid var(--line-hi);
+    background: var(--panel2);
+    color: var(--ink);
+  }
+  button.primary, esp-web-install-button button {
+    background: var(--acc);
+    color: var(--acc-ink);
+    border-color: var(--acc);
+    box-shadow: 0 0 18px rgba(120, 255, 226, 0.25);
+  }
+  button:hover { border-color: var(--acc); color: var(--acc); }
+  button.primary:hover { filter: brightness(1.06); color: var(--acc-ink); }
+  .oled-preview {
+    background: #02090d;
+    border: 1px solid var(--line-hi);
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  canvas.oled { width: 100%; height: auto; aspect-ratio: 2 / 1; image-rendering: pixelated; border-radius: 4px; background: #020a10; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 680px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .card h2 { margin: 0; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--acc); }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th { color: var(--dim); font-size: 11px; }
+  .btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .btns button { padding: 7px 6px; font-size: 11px; }
+  .log {
+    height: 150px;
+    overflow: auto;
+    background: #030b0d;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    padding: 8px;
+    font-size: 11px;
+    color: var(--ink2);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .warn { font-size: 11px; color: var(--warn); }
+  a { color: var(--acc); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="hero">
+    <div>
+      <span class="badge">ESP32-WROOM-32 · 4MB Flash · No PSRAM Required</span>
+      <h1>JARVIS // ESP32 Web Flasher</h1>
+      <p>Flash the <strong>0.96&quot; Blue Anki Cozmo OLED Eyes + On-Device Gemini AI + Jarvis-Orb Web UI + USB RLE Mirror</strong> firmware directly from Chrome, Edge, or ChromeOS over USB — zero tools required.</p>
+      <div class="flash-row">
+        <esp-web-install-button manifest="./manifest.json">
+          <button slot="activate">Connect &amp; Flash ESP32</button>
+          <span slot="unsupported" class="warn">Web Serial requires Chrome, Edge, or ChromeOS over HTTPS or localhost.</span>
+          <span slot="not-allowed" class="warn">Web Serial is only available on HTTPS or localhost.</span>
+        </esp-web-install-button>
+        <button id="btn-serial">Test USB Eyes / Console</button>
+      </div>
+      <div class="warn" style="margin-top:10px">
+        Tip: If flashing fails to sync, hold the <strong>BOOT</strong> button on your ESP32 while clicking Connect, then release once erasing starts.
+      </div>
+    </div>
+    <div class="oled-preview">
+      <canvas id="preview" class="oled" width="128" height="64"></canvas>
+      <span style="font-size:10px;color:var(--dim)">0.96&quot; SSD1306 (128×64 Blue Zone)</span>
+    </div>
+  </section>
+
+  <section class="grid">
+    <div class="card">
+      <h2>OLED Wiring (I2C @ 0x3C)</h2>
+      <table>
+        <thead><tr><th>OLED Pin</th><th>ESP32-WROOM Pin</th></tr></thead>
+        <tbody>
+          <tr><td>VCC</td><td><strong>3V3</strong></td></tr>
+          <tr><td>GND</td><td><strong>GND</strong></td></tr>
+          <tr><td>SDA</td><td><strong>D21</strong> (GPIO 21)</td></tr>
+          <tr><td>SCL</td><td><strong>D22</strong> (GPIO 22)</td></tr>
+          <tr><td>Button</td><td>Onboard <strong>BOOT</strong> (GPIO 0) or <strong>D18</strong> → GND</td></tr>
+        </tbody>
+      </table>
+      <div style="font-size:11px;color:var(--dim)">
+        • Short press <strong>BOOT</strong> → triggers voice ask on Studio / Android / ChromeOS<br>
+        • Hold <strong>BOOT</strong> ≥ 0.6s → displays live IP, RAM, Wi-Fi RSSI, Uptime &amp; AI model Stats HUD
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Flash Map (4 MB DIO @ 40 MHz)</h2>
+      <table>
+        <thead><tr><th>Partition</th><th>File</th><th>Offset</th></tr></thead>
+        <tbody>
+          <tr><td>Bootloader</td><td><code>bootloader.bin</code></td><td><code>0x1000</code></td></tr>
+          <tr><td>Partitions</td><td><code>partition-table.bin</code></td><td><code>0x8000</code></td></tr>
+          <tr><td>Factory App</td><td><code>esp32_oled_eyes.bin</code></td><td><code>0x10000</code></td></tr>
+        </tbody>
+      </table>
+      <div style="font-size:11px;color:var(--dim)">
+        Source &amp; Desktop / ChromeOS / Android / MCP suite:<br>
+        <a href="https://github.com/largenamevr/jarvis-esp32-suite" target="_blank" rel="noreferrer">github.com/largenamevr/jarvis-esp32-suite</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Post-Flash USB Test Console (115200 Baud)</h2>
+    <div class="btns">
+      <button onclick="sendCmd('J:AUTO')">Neutral</button>
+      <button onclick="sendCmd('J:STATE happy')">Happy</button>
+      <button onclick="sendCmd('J:STATE surprised')">Surprised</button>
+      <button onclick="sendCmd('J:STATE skeptic')">Skeptic</button>
+      <button onclick="sendCmd('J:STATE angry')">Angry</button>
+      <button onclick="sendCmd('J:STATE sad')">Sad</button>
+      <button onclick="sendCmd('J:BLINK')">Blink</button>
+      <button onclick="sendCmd('J:WINK')">Wink</button>
+      <button onclick="sendCmd('J:PING')">Ping</button>
+    </div>
+    <div id="serial-log" class="log">Click "Test USB Eyes / Console" after flashing to test Cozmo expressions over USB Serial.</div>
+  </section>
+</div>
+
+<script>
+(() => {
+  // Animated Cozmo OLED preview in header
+  const c = document.getElementById('preview');
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(128, 64);
+  const px32 = new Uint32Array(img.data.buffer);
+  const BG = 0xff100a02, BLUE = 0xffffc328;
+  let nextBlink = performance.now() + 2400, blinkUntil = 0;
+
+  function drawPreview(now) {
+    if (now >= nextBlink) { blinkUntil = now + 130; nextBlink = now + 2600 + Math.random() * 2000; }
+    const blink = now < blinkUntil;
+    const dx = Math.sin(now * 0.0012) * 5;
+    const dy = Math.sin(now * 0.0017) * 1.5;
+    px32.fill(BG);
+    if (blink) {
+      const cy = Math.round(40 + dy);
+      for (let x = 24; x <= 104; x++) { px32[(cy << 7) + x] = BLUE; px32[((cy + 1) << 7) + x] = BLUE; }
+    } else {
+      for (const cx of [43 + dx, 85 + dx]) {
+        const w = 34, h = 30, r = 8, x0 = Math.round(cx - 17), y0 = Math.round(40 + dy - 15);
+        for (let py = 0; py < h; py++) {
+          for (let px = 0; px < w; px++) {
+            let ok = true;
+            if (px < r && py < r) ok = (r - 1 - px) ** 2 + (r - 1 - py) ** 2 <= r * r;
+            else if (px >= w - r && py < r) ok = (px - (w - r)) ** 2 + (r - 1 - py) ** 2 <= r * r;
+            else if (px < r && py >= h - r) ok = (r - 1 - px) ** 2 + (py - (h - r)) ** 2 <= r * r;
+            else if (px >= w - r && py >= h - r) ok = (px - (w - r)) ** 2 + (py - (h - r)) ** 2 <= r * r;
+            if (ok && y0 + py >= 16 && y0 + py < 64 && x0 + px >= 0 && x0 + px < 128) {
+              px32[((y0 + py) << 7) + (x0 + px)] = BLUE;
+            }
+          }
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    requestAnimationFrame(drawPreview);
+  }
+  requestAnimationFrame(drawPreview);
+
+  // Post-flash Web Serial test console
+  let port = null, writer = null;
+  const logEl = document.getElementById('serial-log');
+  const appendLog = (s) => { logEl.textContent += '\n' + s; logEl.scrollTop = logEl.scrollHeight; };
+
+  document.getElementById('btn-serial').onclick = async () => {
+    if (!('serial' in navigator)) { appendLog('Web Serial not supported in this browser.'); return; }
+    try {
+      if (port) {
+        try { writer?.releaseLock(); } catch {}
+        try { await port.close(); } catch {}
+        port = null; writer = null;
+        document.getElementById('btn-serial').textContent = 'Test USB Eyes / Console';
+        appendLog('Disconnected USB Serial.');
+        return;
+      }
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      writer = port.writable.getWriter();
+      document.getElementById('btn-serial').textContent = 'Disconnect USB';
+      appendLog('Connected @ 115200 baud!');
+      const dec = new TextDecoderStream();
+      port.readable.pipeTo(dec.writable).catch(() => {});
+      const reader = dec.readable.getReader();
+      (async () => {
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (value) appendLog(value.trim());
+          }
+        } catch {}
+      })();
+    } catch (e) { appendLog('USB Error: ' + e.message); }
+  };
+
+  window.sendCmd = async (line) => {
+    if (!writer) { appendLog('Connect USB Serial first.'); return; }
+    await writer.write(new TextEncoder().encode(line + '\n'));
+    appendLog('> ' + line);
+  };
+})();
+</script>
+</body>
+</html>

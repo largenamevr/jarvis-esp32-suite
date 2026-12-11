@@ -10,7 +10,8 @@ Complete firmware, desktop studio, ChromeOS single-file web app, Android app, an
 | `desktop-studio/` | **Cross-platform Electron + React + Node.js Studio** (Linux, macOS, Windows). Includes 60 FPS zero-latency Cozmo eye mirror, local offline AI (`llama.cpp`), local offline STT (`whisper.cpp`), Fish Audio + local offline TTS fallback, mic volume/gain adjuster, replicated Jarvis memory & timestamped backups (`~/Jarvis/ESP32-Memory/`), offline `/orb` broadcast + hotspot mode, universal HID, Bluetooth headset routing, and embedded `unkernel` WASM VM viewer. |
 | `chromeos/` | **Standalone single-file ChromeOS HTML edition** (`jarvis-studio-chromeos.html`). Zero server, zero install, cloud AI + ESP32 on-device AI only (local AI removed), ChromeOS Web Serial USB + Wi-Fi, 60 FPS Cozmo eyes, mic gain, Web Speech STT, Fish/browser TTS, local memory export/import, and `unkernel` WASM VM loader. |
 | `android-app/` | Native Android app (`MainActivity.java` + `build.sh`) supporting Wi-Fi HTTP + USB OTG CP2102 Serial, 3-way assistant mode (`ESP32 AI` / `Phone Gemini` / `Phone API`), and one-tap Jarvis-Orb Web UI. |
-| `mcp-server/` | Zero-dependency **Model Context Protocol (MCP)** server (`server.mjs`, stdio & HTTP) exposing 22 tools for ESP32 eyes, on-device AI, PC HID, Bluetooth, and Jarvis memory to any MCP-compatible AI or agent. |
+| `mcp-server/` | Zero-dependency **Model Context Protocol (MCP)** server (`server.mjs`, stdio & HTTP) exposing 22 tools for ESP32 eyes, on-device AI, PC HID, Bluetooth, and Jarvis Memory to any MCP-compatible AI or agent. |
+| `web-flasher/` | **ESP Web Tools** browser flasher (`index.html` + `manifest.json` + clean public `.bin` images). Flash your ESP32 directly from Chrome, Edge, or ChromeOS over USB Web Serial — zero install. Live at https://largenamevr.github.io/jarvis-esp32-suite/web-flasher/ |
 
 ## Quick Setup
 

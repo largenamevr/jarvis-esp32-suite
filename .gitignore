@@ -6,6 +6,7 @@ config.json
 *.keystore
 *.apk
 *.bin
+!web-flasher/firmware/*.bin
 *.gguf
 *.wav
 *.mp3
