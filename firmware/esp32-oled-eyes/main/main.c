@@ -17,6 +17,9 @@
 #include "freertos/task.h"
 
 #include "eyes_config.h"
+#if TOUCH_ENABLE
+#include "driver/touch_pad.h"
+#endif
 #include "font5x7.h"
 #if WIFI_BRIDGE_ENABLE
 #include "ai_agent.h"
@@ -717,6 +720,164 @@ static void button_poll(button_state_t *btn, jarvis_ctrl_t *ctrl, int64_t now_ms
 }
 #endif
 
+#if TOUCH_ENABLE
+typedef struct {
+    bool ok;
+    bool raw_touched;
+    bool stable_touched;
+    bool hold_fired;
+    float baseline;
+    uint16_t last_val;
+    int64_t last_change_ms;
+    int64_t touch_start_ms;
+    int64_t last_tap_ms;
+    int64_t reaction_until_ms;
+    int tap_streak;
+} touch_state_t;
+
+static void touch_emit(const char *ev, uint16_t val, float base)
+{
+    char msg[64];
+    int n = snprintf(msg, sizeof(msg), "J:TOUCH %s %u %.0f\n", ev, (unsigned)val, base);
+    if (n > 0) {
+#if JARVIS_SERIAL_ENABLE
+        uart_write_bytes(JARVIS_UART_PORT, msg, (size_t)n);
+#endif
+    }
+}
+
+static void touch_init(touch_state_t *ts, int64_t now_ms)
+{
+    memset(ts, 0, sizeof(*ts));
+    if (touch_pad_init() != ESP_OK) {
+        ESP_LOGW(TAG, "touch_pad_init failed");
+        return;
+    }
+    touch_pad_set_voltage(TOUCH_HVOLT_2V7, TOUCH_LVOLT_0V5, TOUCH_HVOLT_ATTEN_1V);
+    if (touch_pad_config(TOUCH_PAD_CHANNEL, 0) != ESP_OK) {
+        ESP_LOGW(TAG, "touch_pad_config(D4) failed");
+        return;
+    }
+    if (touch_pad_filter_start(10) != ESP_OK) {
+        ESP_LOGW(TAG, "touch_pad_filter_start failed");
+        return;
+    }
+
+    // Calibrate baseline over 12 samples so bare pin, wire, or foil pad all work
+    uint32_t sum = 0;
+    int samples = 0;
+    for (int i = 0; i < 12; i++) {
+        uint16_t v = 0;
+        vTaskDelay(pdMS_TO_TICKS(10));
+        if (touch_pad_read_filtered(TOUCH_PAD_CHANNEL, &v) == ESP_OK && v > 0) {
+            sum += v;
+            samples++;
+        }
+    }
+    if (samples == 0) {
+        ESP_LOGW(TAG, "Capacitive touch on D4 returned 0 samples");
+        return;
+    }
+    ts->baseline = (float)sum / (float)samples;
+    ts->last_val = (uint16_t)(ts->baseline + 0.5f);
+    ts->last_change_ms = now_ms;
+    ts->ok = true;
+    ESP_LOGI(TAG, "Capacitive touch ready on GPIO4 (D4 / TOUCH0), baseline=%.0f", ts->baseline);
+}
+
+static void touch_poll(touch_state_t *ts, jarvis_ctrl_t *ctrl, int64_t now_ms)
+{
+    if (!ts->ok) return;
+
+    uint16_t val = 0;
+    if (touch_pad_read_filtered(TOUCH_PAD_CHANNEL, &val) != ESP_OK) {
+        return;
+    }
+    ts->last_val = val;
+
+    bool raw = ts->raw_touched;
+    if (!raw) {
+        if (ts->baseline > 80.0f && (float)val < ts->baseline * TOUCH_TRIGGER_RATIO) {
+            raw = true;
+        }
+    } else {
+        if ((float)val > ts->baseline * TOUCH_RELEASE_RATIO) {
+            raw = false;
+        }
+    }
+
+    // Gently track ambient capacitance drift when untouched
+    if (!raw && !ts->stable_touched && val > 50) {
+        ts->baseline = ts->baseline * 0.995f + (float)val * 0.005f;
+    }
+
+    if (raw != ts->raw_touched) {
+        ts->raw_touched = raw;
+        ts->last_change_ms = now_ms;
+    }
+
+    if ((now_ms - ts->last_change_ms) >= TOUCH_DEBOUNCE_MS && raw != ts->stable_touched) {
+        ts->stable_touched = raw;
+        if (raw) {
+            ts->touch_start_ms = now_ms;
+            ts->hold_fired = false;
+            if (now_ms - ts->last_tap_ms < 2500) {
+                ts->tap_streak++;
+            } else {
+                ts->tap_streak = 1;
+            }
+            ts->last_tap_ms = now_ms;
+            touch_emit("down", val, ts->baseline);
+
+            // Expressive Cozmo touch reactions!
+            if (ts->tap_streak == 1) {
+                ctrl->mode = EYE_MODE_HAPPY;
+            } else if (ts->tap_streak == 2) {
+                ctrl->mode = EYE_MODE_HAPPY;
+                ctrl->trigger_wink = true;
+            } else if (ts->tap_streak == 3) {
+                ctrl->mode = EYE_MODE_LISTENING; // Surprised / Awe!
+            } else if (ts->tap_streak == 4) {
+                ctrl->mode = EYE_MODE_CURIOUS;   // Suspicious / Curious
+            } else {
+                ctrl->mode = EYE_MODE_ANGRY;     // Playful "stop poking me!"
+                ts->tap_streak = 0;
+            }
+            ctrl->mode_since_ms = now_ms;
+            ctrl->last_rx_ms = now_ms;
+            ctrl->has_gaze_override = false;
+            ts->reaction_until_ms = now_ms + TOUCH_REACTION_MS;
+        } else {
+            if (!ts->hold_fired) {
+                touch_emit("tap", val, ts->baseline);
+            }
+            touch_emit("up", val, ts->baseline);
+        }
+    }
+
+    // Holding / petting D4 switches to sustained happy glee while held
+    if (ts->stable_touched) {
+        if (!ts->hold_fired && (now_ms - ts->touch_start_ms) >= TOUCH_HOLD_MS) {
+            ts->hold_fired = true;
+            touch_emit("hold", val, ts->baseline);
+            ctrl->mode = EYE_MODE_HAPPY;
+            ctrl->mode_since_ms = now_ms;
+        }
+        if (ts->hold_fired) {
+            ctrl->last_rx_ms = now_ms;
+            ts->reaction_until_ms = now_ms + TOUCH_REACTION_MS;
+        }
+    } else if (ts->reaction_until_ms > 0 && now_ms >= ts->reaction_until_ms) {
+        ts->reaction_until_ms = 0;
+        // Return smoothly to idle if no newer host command took over
+        if (ctrl->last_rx_ms <= ts->last_tap_ms + TOUCH_HOLD_MS + 200) {
+            ctrl->mode = EYE_MODE_IDLE;
+            ctrl->mode_since_ms = now_ms;
+        }
+    }
+}
+#endif
+
 static void compute_jarvis_targets(const jarvis_ctrl_t *ctrl, int64_t now_ms,
                                    float base_left_x, float base_right_x, float base_y,
                                    float base_w, float base_h, float base_r,
@@ -962,11 +1123,20 @@ void app_main(void)
     ESP_LOGI(TAG, "Button ready on GPIO%d (D%d, active_%s)", BUTTON_GPIO, BUTTON_GPIO, BUTTON_ACTIVE_LOW ? "low" : "high");
 #endif
 
+#if TOUCH_ENABLE
+    touch_state_t touch;
+    touch_init(&touch, now_ms);
+#endif
+
     while (1) {
         now_ms = esp_timer_get_time() / 1000;
 
 #if BUTTON_ENABLE
         button_poll(&button, &jarvis, now_ms);
+#endif
+
+#if TOUCH_ENABLE
+        touch_poll(&touch, &jarvis, now_ms);
 #endif
 
 #if JARVIS_SERIAL_ENABLE

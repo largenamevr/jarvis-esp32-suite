@@ -71,6 +71,16 @@
 #define BUTTON_DEBOUNCE_MS      40
 #define BUTTON_LONG_PRESS_MS    600
 
+// Capacitive Touch Reaction on D4 (GPIO 4 = TOUCH_PAD_NUM0)
+// Touch D4 directly (or attach a wire / foil pad) to pet or poke Jarvis!
+#define TOUCH_ENABLE            1
+#define TOUCH_PAD_CHANNEL       TOUCH_PAD_NUM0
+#define TOUCH_TRIGGER_RATIO     0.82f   // Trigger when capacitance drops reading below 82% of baseline
+#define TOUCH_RELEASE_RATIO     0.90f   // Release hysteresis above 90% of baseline
+#define TOUCH_DEBOUNCE_MS       45
+#define TOUCH_HOLD_MS           650
+#define TOUCH_REACTION_MS       3200    // Return smoothly to idle after touch reaction
+
 // Wi-Fi HTTP Bridge & Jarvis-Orb Web UI (works alongside USB Serial)
 #define WIFI_BRIDGE_ENABLE      1
 #define WIFI_BRIDGE_SSID        "YOUR_WIFI_SSID"
