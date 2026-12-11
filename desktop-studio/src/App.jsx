@@ -63,6 +63,8 @@ const QUICK_PROMPTS = [
 export default function App() {
   const [esp32Url, setEsp32Url] = useState('http://192.168.0.205');
   const [model, setModel] = useState('gemini-3.5-flash-lite');
+  const [hasApiKey, setHasApiKey] = useState(false);
+  const [apiKeyInput, setApiKeyInput] = useState('');
   const [computerControl, setComputerControl] = useState(true);
   const [ttsEnabled, setTtsEnabled] = useState(true);
   const [hasFishApiKey, setHasFishApiKey] = useState(false);
@@ -120,6 +122,7 @@ export default function App() {
       .then((cfg) => {
         if (cfg.esp32Url) setEsp32Url(cfg.esp32Url);
         if (cfg.model) setModel(cfg.model);
+        if (typeof cfg.hasApiKey === 'boolean') setHasApiKey(cfg.hasApiKey);
         if (typeof cfg.computerControl === 'boolean') setComputerControl(cfg.computerControl);
         if (typeof cfg.ttsEnabled === 'boolean') setTtsEnabled(cfg.ttsEnabled);
         if (typeof cfg.hasFishApiKey === 'boolean') setHasFishApiKey(cfg.hasFishApiKey);
@@ -198,6 +201,7 @@ export default function App() {
     const j = await res.json();
     if (j.esp32Url) setEsp32Url(j.esp32Url);
     if (j.model) setModel(j.model);
+    if (typeof j.hasApiKey === 'boolean') setHasApiKey(j.hasApiKey);
     if (typeof j.computerControl === 'boolean') setComputerControl(j.computerControl);
     if (typeof j.ttsEnabled === 'boolean') setTtsEnabled(j.ttsEnabled);
     if (typeof j.hasFishApiKey === 'boolean') setHasFishApiKey(j.hasFishApiKey);
@@ -737,11 +741,11 @@ export default function App() {
           </button>
 
           <button
-            className={showVoiceSettings ? 'active' : ''}
+            className={showVoiceSettings ? 'active' : (!hasApiKey ? 'warn' : '')}
             onClick={() => setShowVoiceSettings((v) => !v)}
-            title="Configure Fish Audio API Key & Voice"
+            title="Configure Gemini AI & Fish Audio API Keys"
           >
-            <Settings size={13} /> Voice
+            <Settings size={13} /> {hasApiKey ? 'API Keys' : 'Set API Key'}
           </button>
 
           <label
@@ -801,18 +805,39 @@ export default function App() {
       {showVoiceSettings && (
         <div className="voice-drawer">
           <label>
-            Fish API Key:
+            Gemini API Key:
             <input
               className="top-input"
               type="password"
               style={{ width: 220 }}
+              value={apiKeyInput}
+              onChange={(e) => setApiKeyInput(e.target.value)}
+              placeholder={hasApiKey ? '•••••••• (saved)' : 'Paste Gemini / AI API key'}
+            />
+          </label>
+          <label>
+            AI Model:
+            <input
+              className="top-input"
+              style={{ width: 170 }}
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              placeholder="gemini-3.5-flash-lite"
+            />
+          </label>
+          <label>
+            Fish API Key:
+            <input
+              className="top-input"
+              type="password"
+              style={{ width: 200 }}
               value={fishApiKeyInput}
               onChange={(e) => setFishApiKeyInput(e.target.value)}
               placeholder={hasFishApiKey ? '•••••••• (saved)' : 'Paste fish.audio API key'}
             />
           </label>
           <label>
-            Model:
+            Fish Model:
             <select
               className="top-select"
               value={fishModel}
@@ -827,7 +852,7 @@ export default function App() {
             Voice ID:
             <input
               className="top-input"
-              style={{ width: 250 }}
+              style={{ width: 220 }}
               value={fishVoiceId}
               onChange={(e) => setFishVoiceId(e.target.value)}
               placeholder="Fish reference_id"
@@ -836,11 +861,13 @@ export default function App() {
           <button
             className="primary"
             onClick={async () => {
-              const patch = { fishModel, fishVoiceId };
+              const patch = { model, fishModel, fishVoiceId };
+              if (apiKeyInput.trim()) patch.apiKey = apiKeyInput.trim();
               if (fishApiKeyInput.trim()) patch.fishApiKey = fishApiKeyInput.trim();
               await saveConfigPatch(patch);
+              setApiKeyInput('');
               setFishApiKeyInput('');
-              setVoiceNote('Fish Audio voice settings saved.');
+              setVoiceNote('API keys & settings saved.');
             }}
           >
             Save

@@ -34,6 +34,10 @@ async function createWindow() {
     }
   });
 
+  if (app.isPackaged && !process.env.JARVIS_CONFIG_DIR) {
+    process.env.JARVIS_CONFIG_DIR = app.getPath('userData');
+  }
+
   if (!httpServer) {
     const alreadyUp = await isServerRunning();
     if (!alreadyUp) {

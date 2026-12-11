@@ -76,7 +76,20 @@ async function toggleOfflineHotspot(enable, ssid = 'Jarvis-Offline', password = 
 const execAsync = promisify(exec);
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
-const CONFIG_PATH = path.join(ROOT, 'config.json');
+function getConfigPath() {
+  if (process.env.JARVIS_CONFIG_DIR) {
+    return path.join(process.env.JARVIS_CONFIG_DIR, 'config.json');
+  }
+  if (ROOT.includes('.asar')) {
+    const base = process.platform === 'win32'
+      ? (process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'))
+      : process.platform === 'darwin'
+        ? path.join(os.homedir(), 'Library', 'Application Support')
+        : (process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'));
+    return path.join(base, 'Jarvis-ESP32-Studio', 'config.json');
+  }
+  return path.join(ROOT, 'config.json');
+}
 const DIST_DIR = path.join(ROOT, 'dist');
 const HID_SCRIPT = path.join(HERE, 'uinput_hid.py');
 const PORT = Number(process.env.PORT || 4242);
@@ -173,7 +186,7 @@ const DEFAULT_CONFIG = {
   esp32Url: 'auto', // "auto" or "/dev/ttyUSB0" for USB serial, or "http://..." for Wi-Fi
   apiUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
   model: 'gemini-3.5-flash-lite',
-  apiKey: 'YOUR_GEMINI_API_KEY',
+  apiKey: process.env.GEMINI_API_KEY || '',
   computerControl: true,
   ttsEnabled: true,
   fishApiKey: process.env.FISH_API_KEY || '',
@@ -199,9 +212,10 @@ async function lookupFishKeyFromKeyring() {
 }
 
 async function loadConfig() {
+  const cfgPath = getConfigPath();
   try {
-    if (existsSync(CONFIG_PATH)) {
-      const raw = JSON.parse(await fs.readFile(CONFIG_PATH, 'utf8'));
+    if (existsSync(cfgPath)) {
+      const raw = JSON.parse(await fs.readFile(cfgPath, 'utf8'));
       config = { ...DEFAULT_CONFIG, ...raw };
     }
   } catch (err) {
@@ -217,9 +231,10 @@ async function loadConfig() {
 }
 
 async function saveConfig() {
+  const cfgPath = getConfigPath();
   const toSave = { ...config };
-  // Never dump keyring-sourced Fish key to plaintext config.json unless explicitly set
-  await fs.writeFile(CONFIG_PATH, JSON.stringify(toSave, null, 2), 'utf8');
+  await fs.mkdir(path.dirname(cfgPath), { recursive: true });
+  await fs.writeFile(cfgPath, JSON.stringify(toSave, null, 2), 'utf8');
 }
 
 function normalizeUrl(url) {
@@ -1771,7 +1786,9 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         esp32Url: config.esp32Url,
+        apiUrl: config.apiUrl,
         model: config.model,
+        hasApiKey: Boolean(config.apiKey),
         computerControl: config.computerControl,
         ttsEnabled: config.ttsEnabled,
         hasFishApiKey: Boolean(config.fishApiKey),
