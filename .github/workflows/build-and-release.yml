@@ -1,0 +1,152 @@
+name: Build Studio & ESP32 Firmware Binaries
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Publish a GitHub Release with all built binaries'
+        type: boolean
+        default: false
+      release_tag:
+        description: 'Release tag (e.g. v1.0.0) when creating a release'
+        type: string
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-firmware:
+    name: Build ESP32 Firmware (.bin)
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:v5.4
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build ESP32 firmware with ESP-IDF v5.4
+        working-directory: firmware/esp32-oled-eyes
+        run: |
+          idf.py -D IDF_TARGET=esp32 build
+          mkdir -p ../../out-firmware
+          cp build/bootloader/bootloader.bin ../../out-firmware/bootloader.bin
+          cp build/partition_table/partition-table.bin ../../out-firmware/partition-table.bin
+          cp build/esp32_oled_eyes.bin ../../out-firmware/esp32_oled_eyes.bin
+          ls -lh ../../out-firmware
+
+      - name: Upload ESP32 firmware binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32-firmware-bins
+          path: out-firmware/*.bin
+
+  build-studio:
+    name: Build Studio (${{ matrix.os_label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            os_label: linux
+            script: dist:linux
+            artifact_glob: 'desktop-studio/release/*.AppImage,desktop-studio/release/*.deb'
+          - os: windows-latest
+            os_label: windows
+            script: dist:win
+            artifact_glob: 'desktop-studio/release/*.exe'
+          - os: macos-latest
+            os_label: macos
+            script: dist:mac
+            artifact_glob: 'desktop-studio/release/*.zip'
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        working-directory: desktop-studio
+        run: npm install --no-audit --no-fund
+
+      - name: Build Studio binary (${{ matrix.os_label }})
+        working-directory: desktop-studio
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run ${{ matrix.script }}
+
+      - name: List built binaries
+        shell: bash
+        run: ls -lh desktop-studio/release || true
+
+      - name: Upload Studio binaries (${{ matrix.os_label }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-studio-${{ matrix.os_label }}
+          path: |
+            desktop-studio/release/*.AppImage
+            desktop-studio/release/*.deb
+            desktop-studio/release/*.exe
+            desktop-studio/release/*.zip
+            desktop-studio/release/*.dmg
+          if-no-files-found: warn
+
+  package-chromeos:
+    name: Package ChromeOS HTML Edition
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate ChromeOS single-file HTML JS syntax
+        run: |
+          python3 - <<'PY'
+          import re, subprocess, tempfile
+          html = open("chromeos/jarvis-studio-chromeos.html").read()
+          m = re.search(r"<script>([\s\S]*?)</script>", html)
+          assert m, "Missing script tag"
+          with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False) as tf:
+              tf.write(m.group(1))
+              p = tf.name
+          subprocess.run(["node", "--check", p], check=True)
+          print("ChromeOS single-file HTML validated cleanly!")
+          PY
+
+      - name: Upload ChromeOS HTML artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jarvis-studio-chromeos
+          path: chromeos/jarvis-studio-chromeos.html
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-firmware, build-studio, package-chromeos]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.create_release == true)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release-assets
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
+        run: |
+          gh release create "$TAG" release-assets/* \
+            --title "JARVIS // ESP32 Suite $TAG" \
+            --notes "Automated build containing ESP32 Cozmo OLED firmware binaries (.bin), cross-platform Jarvis ESP32 Studio installers (Linux AppImage/deb, Windows exe, macOS zip), and the single-file ChromeOS HTML edition." \
+            --clobber || \
+          gh release upload "$TAG" release-assets/* --clobber

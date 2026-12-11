@@ -1,6 +1,8 @@
 {
   "name": "jarvis-esp32-studio",
   "version": "1.0.0",
+  "description": "JARVIS ESP32 Studio — OLED Eyes, Local AI, Memory, and Sandboxed WASM VM",
+  "author": "largenamevr",
   "private": true,
   "type": "module",
   "main": "electron/main.mjs",
@@ -11,7 +13,10 @@
     "cli": "node server/cli.mjs",
     "build": "vite build",
     "electron": "electron .",
-    "start": "electron ."
+    "start": "electron .",
+    "dist:linux": "vite build && electron-builder --linux --publish never",
+    "dist:win": "vite build && electron-builder --win --publish never",
+    "dist:mac": "vite build && electron-builder --mac --publish never"
   },
   "dependencies": {
     "lucide-react": "^0.511.0",
@@ -21,6 +26,32 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^4.5.0",
     "electron": "^45.7.0",
+    "electron-builder": "^26.0.12",
     "vite": "^6.3.5"
+  },
+  "build": {
+    "appId": "com.largenamevr.jarvis.esp32studio",
+    "productName": "Jarvis ESP32 Studio",
+    "asar": false,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "server/**/*",
+      "package.json"
+    ],
+    "linux": {
+      "target": ["AppImage", "deb"],
+      "category": "Utility"
+    },
+    "win": {
+      "target": ["portable", "nsis"]
+    },
+    "mac": {
+      "target": ["zip"],
+      "category": "public.app-category.utilities"
+    }
   }
 }
