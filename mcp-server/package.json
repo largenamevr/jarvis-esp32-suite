@@ -1,0 +1,9 @@
+{
+  "name": "jarvis-esp32-mcp",
+  "version": "1.0.0",
+  "description": "MCP server exposing ESP32 OLED Eyes, on-device Gemini AI, and Jarvis Studio PC/HID/Audio tools to any AI or agent",
+  "type": "module",
+  "bin": {
+    "jarvis-esp32-mcp": "./server.mjs"
+  }
+}

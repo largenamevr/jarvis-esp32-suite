@@ -1,0 +1,13 @@
+node_modules/
+dist/
+build/
+sdkconfig
+config.json
+*.keystore
+*.apk
+*.bin
+*.gguf
+*.wav
+*.mp3
+*.log
+.DS_Store

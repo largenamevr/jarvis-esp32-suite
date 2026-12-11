@@ -1,0 +1,761 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JARVIS // ESP32 Studio (ChromeOS Edition)</title>
+<style>
+  :root {
+    --bg: #051214;
+    --panel: #071a1c;
+    --panel2: #0a2225;
+    --ink: #e8fffa;
+    --ink2: #9fd3c8;
+    --dim: #6f9e95;
+    --acc: #78ffe2;
+    --acc-ink: #032722;
+    --line: #173f3d;
+    --line-hi: #2a6e69;
+    --warn: #ffd166;
+    --bad: #ffb4a8;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: radial-gradient(circle at 50% 0%, #0b2b2e 0%, var(--bg) 68%); color: var(--ink); font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .app { display: flex; flex-direction: column; height: 100vh; max-width: 1480px; margin: 0 auto; padding: 10px; gap: 10px; }
+  .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .led { width: 10px; height: 10px; border-radius: 50%; background: var(--acc); box-shadow: 0 0 10px var(--acc); }
+  .led.off { background: var(--bad); box-shadow: none; }
+  .led.warn { background: var(--warn); box-shadow: 0 0 10px var(--warn); }
+  .brand h1 { margin: 0; font-size: 14px; letter-spacing: .1em; color: var(--acc); }
+  .brand small { display: block; font-size: 10px; color: var(--dim); }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  button, select, input { font: inherit; color: var(--ink); background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; padding: 6px 9px; }
+  button { cursor: pointer; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; transition: border-color .15s, color .15s; }
+  button:hover { border-color: var(--acc); color: var(--acc); }
+  button.primary, button.active { background: var(--acc); color: var(--acc-ink); border-color: var(--acc); }
+  button.danger { border-color: #6b2b26; color: var(--bad); }
+  input, select { background: #040e10; font-size: 12px; }
+  .mic-box { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 7px; background: #040e10; font-size: 11px; color: var(--ink2); }
+  .workspace { flex: 1; min-height: 0; display: grid; grid-template-columns: 340px 1fr; gap: 10px; }
+  @media (max-width: 860px) { .workspace { grid-template-columns: 1fr; overflow: auto; } }
+  .sidebar { display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding-right: 2px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .card-head h2 { margin: 0; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--acc); }
+  .card-head span { font-size: 10px; color: var(--dim); }
+  .oled-wrap { background: #02090d; border: 1px solid var(--line-hi); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  canvas.oled { width: 100%; max-width: 280px; height: auto; aspect-ratio: 2 / 1; image-rendering: pixelated; border-radius: 4px; background: #020a10; }
+  .mode-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .row > * { flex: 1; }
+  .gaze-pad { position: relative; height: 74px; background: #040e10; border: 1px solid var(--line); border-radius: 7px; cursor: crosshair; user-select: none; overflow: hidden; }
+  .gaze-dot { position: absolute; width: 12px; height: 12px; border-radius: 50%; background: var(--acc); box-shadow: 0 0 10px var(--acc); transform: translate(-50%, -50%); pointer-events: none; left: 50%; top: 50%; }
+  .main-pane { display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+  .chat-card { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; gap: 8px; }
+  .chat-log { flex: 1; min-height: 180px; overflow-y: auto; background: #040e10; border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
+  .msg { padding: 8px 10px; border-radius: 8px; max-width: 88%; white-space: pre-wrap; word-break: break-word; }
+  .msg.u { align-self: flex-end; background: #0d3236; border: 1px solid #266c67; }
+  .msg.a { align-self: flex-start; background: var(--panel2); border: 1px solid var(--line); }
+  .msg.e { align-self: flex-start; background: #261010; border: 1px solid #6b2b26; color: var(--bad); }
+  .msg small { display: flex; justify-content: space-between; gap: 8px; font-size: 10px; color: var(--acc); margin-bottom: 3px; }
+  .tool-pill { display: inline-block; margin-top: 5px; font-size: 10px; color: var(--warn); background: #141c10; border: 1px solid #3c4b23; border-radius: 5px; padding: 2px 6px; }
+  .composer { display: flex; gap: 6px; align-items: center; }
+  .composer input { flex: 1; padding: 9px 10px; }
+  .mem-list { max-height: 135px; overflow-y: auto; display: grid; gap: 4px; }
+  .mem-item { display: flex; justify-content: space-between; align-items: center; gap: 6px; background: #040e10; border: 1px solid var(--line); border-radius: 6px; padding: 4px 7px; font-size: 11px; }
+  .drawer { display: none; flex-wrap: wrap; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--line-hi); border-radius: 10px; padding: 10px 12px; }
+  .drawer.open { display: flex; }
+  .vm-box { display: none; flex-direction: column; gap: 8px; background: var(--panel); border: 1px solid var(--line-hi); border-radius: 10px; padding: 10px 12px; }
+  .vm-box.open { display: flex; }
+  .vm-frame { width: 100%; height: 420px; border: 1px solid var(--line-hi); border-radius: 6px; background: #000; }
+  video.cam { width: 100%; max-height: 130px; border-radius: 6px; background: #000; border: 1px solid var(--line); display: none; object-fit: cover; }
+  .note { font-size: 11px; color: var(--warn); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span id="led" class="led off"></span>
+      <div>
+        <h1>JARVIS // ESP32 STUDIO</h1>
+        <small>ChromeOS Single-File Edition · Cloud AI + Web Serial + Wi-Fi</small>
+      </div>
+    </div>
+    <div class="controls">
+      <input id="esp-url" style="width:165px" placeholder="http://192.168.0.205" title="ESP32 Wi-Fi URL">
+      <button id="btn-usb" title="Connect ESP32 over USB via ChromeOS Web Serial">USB Serial</button>
+      <select id="ai-route" title="AI Provider">
+        <option value="gemini">Gemini Cloud</option>
+        <option value="esp32">ESP32 On-Device AI</option>
+      </select>
+      <select id="model-sel" title="Gemini Model">
+        <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+        <option value="gemini-4-hydrogen">gemini-4-hydrogen</option>
+        <option value="gemini-3.8-flash">gemini-3.8-flash</option>
+        <option value="gemini-4-neon">gemini-4-neon</option>
+      </select>
+      <label class="mic-box" title="Microphone recording gain (0%-150%)">
+        <button id="btn-mic-mute" style="border:none;background:transparent;padding:1px 4px">MIC</button>
+        <input id="mic-vol" type="range" min="0" max="150" step="5" value="100" style="width:68px;padding:0;accent-color:var(--acc)">
+        <span id="mic-pct" style="min-width:32px;text-align:right">100%</span>
+      </label>
+      <button id="btn-tts" class="active">TTS: ON</button>
+      <button id="btn-vm">WASM VM</button>
+      <button id="btn-settings">Settings</button>
+    </div>
+  </header>
+
+  <section id="settings-drawer" class="drawer">
+    <label>Gemini Key: <input id="cfg-gem-key" type="password" style="width:210px" placeholder="Google AI API Key"></label>
+    <label>Fish Key (opt): <input id="cfg-fish-key" type="password" style="width:180px" placeholder="Fish Audio API Key"></label>
+    <label>Fish Voice ID: <input id="cfg-fish-voice" style="width:210px" value="2680da81de8348a68e1f4dbaa79272f1"></label>
+    <button id="btn-save-cfg" class="primary">Save Settings</button>
+    <button id="btn-test-tts">Test Voice</button>
+    <button id="btn-orb-open">ESP32 Orb UI</button>
+    <span id="cfg-note" class="note"></span>
+  </section>
+
+  <main class="workspace">
+    <aside class="sidebar">
+      <section class="card">
+        <div class="card-head">
+          <h2>Cozmo OLED Eyes (60 FPS)</h2>
+          <span id="esp-meta">Disconnected</span>
+        </div>
+        <div class="oled-wrap">
+          <canvas id="oled-canvas" class="oled" width="128" height="64"></canvas>
+          <div style="display:flex;justify-content:space-between;width:100%;font-size:10px;color:var(--dim)">
+            <span id="mode-lbl">MODE: IDLE</span>
+            <span id="heap-lbl">HEAP: --</span>
+          </div>
+        </div>
+        <div class="mode-grid" id="mode-grid"></div>
+        <div class="row">
+          <button onclick="sendEsp('J:BLINK')">Blink</button>
+          <button onclick="sendEsp('J:WINK')">Wink</button>
+          <button onclick="sendEsp('J:AUTO')">Center</button>
+        </div>
+        <div id="gaze-pad" class="gaze-pad" title="Click or drag to move eye gaze">
+          <div id="gaze-dot" class="gaze-dot"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Vision (Camera / Screen)</h2>
+          <span id="cam-lbl">Off</span>
+        </div>
+        <video id="cam-video" class="cam" autoplay playsinline muted></video>
+        <div class="row">
+          <button id="btn-cam">Camera</button>
+          <button id="btn-screen">Screen</button>
+          <button id="btn-snap">Snap &amp; Ask</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Jarvis Memory (<span id="mem-count">0</span>)</h2>
+          <span>ChromeOS Local + Export</span>
+        </div>
+        <div style="display:flex;gap:5px">
+          <input id="mem-input" style="flex:1" placeholder="Add fact to remember...">
+          <button id="btn-mem-add">Save</button>
+        </div>
+        <div id="mem-list" class="mem-list"></div>
+        <div class="row">
+          <button id="btn-mem-export">Backup JSON</button>
+          <button id="btn-mem-import">Import JSON</button>
+          <input id="mem-file" type="file" accept=".json" style="display:none">
+        </div>
+      </section>
+    </aside>
+
+    <section class="main-pane">
+      <section id="vm-box" class="vm-box">
+        <div class="card-head">
+          <h2>Sandboxed WASM VM (unkernel ChromeOS)</h2>
+          <div class="controls">
+            <input id="vm-file" type="file" accept=".html" style="display:none">
+            <button id="btn-vm-pick" class="primary">Load unkernel HTML</button>
+            <button id="btn-vm-look">Jarvis Look</button>
+            <button id="btn-vm-close">Hide</button>
+          </div>
+        </div>
+        <iframe id="vm-iframe" class="vm-frame" title="Sandboxed WASM Linux VM"></iframe>
+      </section>
+
+      <section class="chat-card">
+        <div class="card-head">
+          <h2>Jarvis Chat (Cloud AI · Zero Local AI)</h2>
+          <div class="controls">
+            <span id="voice-note" class="note"></span>
+            <button id="btn-clear">Clear</button>
+          </div>
+        </div>
+        <div id="chat-log" class="chat-log"></div>
+        <div class="composer">
+          <button id="btn-talk" class="primary" title="Speak with ChromeOS microphone">Talk</button>
+          <input id="chat-input" placeholder="Ask Jarvis or type J:STATE happy..." autocomplete="off">
+          <button id="btn-send" class="primary">Send</button>
+        </div>
+      </section>
+    </section>
+  </main>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  // ---------- Config & State (No Local AI — ChromeOS Cloud + ESP32 Edition) ----------
+  const DEFAULT_CFG = {
+    espUrl: 'http://192.168.0.205',
+    aiRoute: 'gemini',
+    model: 'gemini-3.5-flash-lite',
+    geminiKey: 'YOUR_GEMINI_API_KEY',
+    fishKey: '',
+    fishVoice: '2680da81de8348a68e1f4dbaa79272f1',
+    ttsEnabled: true,
+    micVolume: 100,
+  };
+
+  let cfg = { ...DEFAULT_CFG };
+  try { cfg = { ...DEFAULT_CFG, ...JSON.parse(localStorage.getItem('jarvis_chromeos_cfg') || '{}') }; } catch {}
+  const saveCfg = () => localStorage.setItem('jarvis_chromeos_cfg', JSON.stringify(cfg));
+
+  const SECRETISH = /\b(?:\d[ -]?){12,19}\b|\b(?:password|passcode|passphrase|pin code|api key|secret key|access token|2fa code)\b|AQ\.[A-Za-z0-9._-]{20,}|sk-[A-Za-z0-9]{16,}/i;
+  let memory = { version: 1, commitments: [], facts: [] };
+  try {
+    const m = JSON.parse(localStorage.getItem('jarvis_chromeos_mem') || 'null');
+    if (m && m.version === 1 && Array.isArray(m.facts)) memory = m;
+  } catch {}
+  const saveMem = () => localStorage.setItem('jarvis_chromeos_mem', JSON.stringify(memory));
+
+  function addFact(text) {
+    const t = String(text || '').trim().replace(/\s+/g, ' ').slice(0, 240);
+    if (t.length < 3 || SECRETISH.test(t)) return null;
+    const key = t.toLowerCase().replace(/[^a-z0-9 ]/g, '');
+    const same = memory.facts.find((f) => f.text.toLowerCase().replace(/[^a-z0-9 ]/g, '') === key);
+    if (same) { same.updatedAt = Date.now(); saveMem(); renderMemory(); return same; }
+    const f = { id: 'f' + Math.random().toString(16).slice(2, 8), text: t, createdAt: Date.now() };
+    memory.facts.push(f);
+    if (memory.facts.length > 150) memory.facts.splice(0, memory.facts.length - 150);
+    saveMem();
+    renderMemory();
+    return f;
+  }
+
+  function renderMemory() {
+    $('mem-count').textContent = memory.facts.length;
+    const box = $('mem-list');
+    box.innerHTML = '';
+    memory.facts.slice().reverse().forEach((f) => {
+      const div = document.createElement('div');
+      div.className = 'mem-item';
+      const span = document.createElement('span');
+      span.textContent = f.text;
+      const btn = document.createElement('button');
+      btn.textContent = '×';
+      btn.style.padding = '1px 5px';
+      btn.onclick = () => {
+        memory.facts = memory.facts.filter((x) => x.id !== f.id);
+        saveMem();
+        renderMemory();
+      };
+      div.append(span, btn);
+      box.appendChild(div);
+    });
+  }
+
+  // ---------- 60 FPS Zero-Latency Cozmo OLED Eye Renderer ----------
+  const eyeState = { mode: 'idle', gx: 0, gy: 0, blinkUntil: 0, winkRight: false, nextBlink: performance.now() + 2600 };
+  const MODES = [
+    ['Neutral', 'J:AUTO', 'idle'], ['Happy', 'J:STATE happy', 'happy'], ['Surprised', 'J:STATE surprised', 'listening'],
+    ['Skeptic', 'J:STATE skeptic', 'thinking'], ['Focused', 'J:STATE focused', 'tool'], ['Sad', 'J:STATE sad', 'concerned'],
+    ['Angry', 'J:STATE angry', 'angry'], ['Scared', 'J:STATE scared', 'scared'], ['Sleepy', 'J:STATE sleepy', 'sleep'],
+  ];
+  const modeGrid = $('mode-grid');
+  MODES.forEach(([label, cmd, id]) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.dataset.mode = id;
+    b.onclick = () => sendEsp(cmd);
+    modeGrid.appendChild(b);
+  });
+
+  function startCozmoRenderer() {
+    const canvas = $('oled-canvas');
+    const ctx = canvas.getContext('2d');
+    const img = ctx.createImageData(128, 64);
+    const fb = new Uint8Array(128 * 64);
+    const curL = { cx: 43, cy: 40, w: 34, h: 30, r: 8, happy: 0, topLid: 0, slope: 0 };
+    const curR = { cx: 85, cy: 40, w: 34, h: 30, r: 8, happy: 0, topLid: 0, slope: 0 };
+    const lerp = (a, b, s) => a + (b - a) * s;
+    const lerpE = (c, t, s) => { for (const k of ['cx','cy','w','h','r','happy','topLid','slope']) c[k] = lerp(c[k], t[k], s); };
+    const setPx = (x, y, on) => { if (x >= 0 && x < 128 && y >= 16 && y < 64) fb[y * 128 + x] = on ? 1 : 0; };
+
+    function drawEye(e, isRight) {
+      const w = Math.max(2, Math.round(e.w)), h = Math.max(2, Math.round(e.h));
+      const x0 = Math.round(e.cx - w / 2), y0 = Math.round(e.cy - h / 2);
+      const rr = Math.max(0, Math.min(Math.round(e.r), Math.floor(w / 2), Math.floor(h / 2)));
+      for (let py = 0; py < h; py++) {
+        for (let px = 0; px < w; px++) {
+          let inside = true;
+          if (px < rr && py < rr) inside = (rr - 1 - px) ** 2 + (rr - 1 - py) ** 2 <= rr * rr;
+          else if (px >= w - rr && py < rr) inside = (px - (w - rr)) ** 2 + (rr - 1 - py) ** 2 <= rr * rr;
+          else if (px < rr && py >= h - rr) inside = (rr - 1 - px) ** 2 + (py - (h - rr)) ** 2 <= rr * rr;
+          else if (px >= w - rr && py >= h - rr) inside = (px - (w - rr)) ** 2 + (py - (h - rr)) ** 2 <= rr * rr;
+          if (inside) setPx(x0 + px, y0 + py, true);
+        }
+      }
+      if (e.topLid > 0.02 || Math.abs(e.slope) > 0.02) {
+        const denom = Math.max(1, w - 1);
+        for (let px = 0; px < w; px++) {
+          const u = isRight ? px / denom : 1 - px / denom;
+          const sf = e.slope >= 0 ? e.slope * 0.58 * u : -e.slope * 0.58 * (1 - u);
+          const cut = Math.min(h - 3, Math.round(h * (e.topLid + sf)));
+          for (let py = 0; py < cut; py++) setPx(x0 + px, y0 + py, false);
+        }
+      }
+      if (e.happy > 0.04) {
+        const cutH = Math.round(h * 0.62 * e.happy), hw = w / 2;
+        for (let px = 0; px < w; px++) {
+          const nx = (px - hw) / Math.max(1, hw);
+          const colCut = Math.round(cutH * (1 - nx * nx));
+          for (let py = h - colCut; py <= h; py++) setPx(x0 + px, y0 + py, false);
+        }
+      }
+    }
+
+    function frame(now) {
+      const t = now * 0.001, st = eyeState.mode;
+      if (now >= eyeState.nextBlink && st !== 'sleep') {
+        eyeState.blinkUntil = now + 130; eyeState.winkRight = false;
+        eyeState.nextBlink = now + 2400 + Math.random() * 2600;
+      }
+      const blinking = now < eyeState.blinkUntil;
+      let dx = eyeState.gx, dy = eyeState.gy;
+      const hasGaze = Math.abs(dx) > 0.1 || Math.abs(dy) > 0.1;
+      const l = { cx: 43, cy: 40, w: 34, h: 30, r: 8, happy: 0, topLid: 0, slope: 0 };
+      const r = { cx: 85, cy: 40, w: 34, h: 30, r: 8, happy: 0, topLid: 0, slope: 0 };
+
+      if (st === 'listening' || st === 'surprised') { const p = Math.sin(t * 4.5) * 1.4; l.w = r.w = 38 + p * 0.5; l.h = r.h = 37 + p; l.r = r.r = 12; }
+      else if (st === 'thinking' || st === 'skeptic') { if (!hasGaze) { dx = Math.sin(t * 2) * 9; dy = -2; } l.h = 32; r.h = 26; r.r = 7; r.topLid = 0.18; r.slope = -0.35; }
+      else if (st === 'speaking') { const b = Math.abs(Math.sin(t * 9)); if (!hasGaze) dy = -b * 2; l.w = r.w = 34 + b * 2; l.h = r.h = 28 + b * 4; l.happy = r.happy = 0.25 * b; }
+      else if (st === 'tool' || st === 'focused') { if (!hasGaze) dx = Math.sin(t * 3.6) * 8; l.w = r.w = 37; l.h = r.h = 14; l.r = r.r = 4; }
+      else if (st === 'happy' || st === 'glee') { if (!hasGaze) dy = -2 - Math.abs(Math.sin(t * 5.5)) * 2; l.w = r.w = 36; l.h = r.h = 22; l.r = r.r = 9; l.happy = r.happy = 1; }
+      else if (st === 'concerned' || st === 'sad') { if (!hasGaze) dy = 4; l.h = r.h = 24; l.r = r.r = 7; l.slope = r.slope = 0.85; }
+      else if (st === 'angry') { if (!hasGaze) dy = 2; l.w = r.w = 36; l.h = r.h = 24; l.r = r.r = 6; l.slope = r.slope = -0.95; }
+      else if (st === 'scared') { if (!hasGaze) dx = Math.sin(t * 18) * 1.2; l.w = r.w = 28; l.h = r.h = 34; l.slope = r.slope = 0.25; }
+      else if (st === 'sleep' || st === 'sleepy') { if (!hasGaze) dy = 3; l.w = r.w = 36; l.h = 22; r.h = 20; l.r = r.r = 6; l.topLid = 0.55; r.topLid = 0.68; }
+      else if (!hasGaze) { dy = Math.sin(t * 1.3) * 0.8; }
+
+      l.cx = 43 + dx; l.cy = 40 + dy; r.cx = 85 + dx; r.cy = 40 + dy;
+      if (blinking) {
+        if (!eyeState.winkRight) { l.h = 2; l.w += 4; l.happy = l.topLid = l.slope = 0; }
+        r.h = 2; r.w += 4; r.happy = r.topLid = r.slope = 0;
+      }
+      lerpE(curL, l, blinking ? 0.55 : 0.24);
+      lerpE(curR, r, blinking ? 0.55 : 0.24);
+      fb.fill(0);
+      if (blinking && !eyeState.winkRight && curL.h < 6 && curR.h < 6) {
+        const x0 = Math.round(curL.cx - curL.w / 2) - 2, x1 = Math.round(curR.cx + curR.w / 2) + 2;
+        const cy = Math.round((curL.cy + curR.cy) / 2);
+        for (let px = x0; px <= x1; px++) { setPx(px, cy, true); setPx(px, cy + 1, true); }
+      } else {
+        drawEye(curL, false); drawEye(curR, true);
+      }
+      const d = img.data;
+      for (let i = 0; i < 8192; i++) {
+        const on = fb[i] === 1, p = i * 4;
+        d[p] = on ? 40 : 2; d[p + 1] = on ? 195 : 10; d[p + 2] = on ? 255 : 16; d[p + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+      requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- ESP32 Transport (ChromeOS Web Serial USB + Wi-Fi HTTP) ----------
+  let serialPort = null, serialWriter = null, wifiConnected = false, busy = false, lastBtnSeq = -1;
+
+  async function connectWebSerial() {
+    if (!('serial' in navigator)) {
+      addBubble('USB', 'Web Serial not supported in this browser. Use Chrome on ChromeOS.', 'e');
+      return;
+    }
+    try {
+      if (serialPort) {
+        try { serialWriter?.releaseLock(); } catch {}
+        try { await serialPort.close(); } catch {}
+        serialPort = null; serialWriter = null;
+        $('btn-usb').classList.remove('active');
+        $('btn-usb').textContent = 'USB Serial';
+        return;
+      }
+      serialPort = await navigator.serial.requestPort();
+      await serialPort.open({ baudRate: 115200 });
+      serialWriter = serialPort.writable.getWriter();
+      $('btn-usb').classList.add('active');
+      $('btn-usb').textContent = 'USB: ON';
+      $('led').className = 'led';
+      $('esp-meta').textContent = 'USB Serial (115200)';
+      addBubble('USB', 'Connected to ESP32 over ChromeOS Web Serial!', 'a');
+      readSerialLoop(serialPort);
+    } catch (e) {
+      addBubble('USB', 'Web Serial: ' + e.message, 'e');
+    }
+  }
+
+  async function readSerialLoop(port) {
+    const decoder = new TextDecoderStream();
+    port.readable.pipeTo(decoder.writable).catch(() => {});
+    const reader = decoder.readable.getReader();
+    let buf = '';
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += value;
+        let nl;
+        while ((nl = buf.indexOf('\n')) !== -1) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (line === 'J:BTN press') {
+            addBubble('ESP32', 'BOOT button pressed (USB) -> starting voice input!', 'a');
+            startVoiceInput();
+          }
+        }
+      }
+    } catch {}
+  }
+
+  async function sendEsp(line) {
+    const clean = String(line || '').trim();
+    if (clean === 'J:BLINK') { eyeState.blinkUntil = performance.now() + 140; eyeState.winkRight = false; }
+    else if (clean === 'J:WINK') { eyeState.blinkUntil = performance.now() + 180; eyeState.winkRight = true; }
+    else if (clean === 'J:AUTO') { eyeState.mode = 'idle'; eyeState.gx = 0; eyeState.gy = 0; }
+    else if (clean.startsWith('J:STATE ')) { eyeState.mode = clean.slice(8).trim().toLowerCase(); }
+    else if (clean.startsWith('J:GAZE ')) {
+      const parts = clean.slice(7).trim().split(/\s+/);
+      eyeState.gx = Number(parts[0] || 0); eyeState.gy = Number(parts[1] || 0);
+    }
+    $('mode-lbl').textContent = 'MODE: ' + eyeState.mode.toUpperCase();
+
+    if (serialWriter) {
+      try { await serialWriter.write(new TextEncoder().encode(clean + '\n')); return { ok: true, via: 'usb' }; } catch {}
+    }
+    const base = (cfg.espUrl || '').replace(/\/+$/, '');
+    if (base) {
+      try {
+        const r = await fetch(base + '/api/cmd', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ line: clean }), signal: AbortSignal.timeout(2500),
+        });
+        if (r.ok) return await r.json();
+      } catch {}
+    }
+    return { ok: false };
+  }
+  window.sendEsp = sendEsp;
+
+  async function pollEspWifi() {
+    if (busy || serialPort) return;
+    const base = (cfg.espUrl || '').replace(/\/+$/, '');
+    if (!base) return;
+    try {
+      const r = await fetch(base + '/api/status', { signal: AbortSignal.timeout(1800) });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const s = await r.json();
+      wifiConnected = true;
+      $('led').className = 'led';
+      $('esp-meta').textContent = `Wi-Fi ${s.ip || ''} (${s.rssi ?? '--'} dBm)`;
+      $('heap-lbl').textContent = s.heap_free ? `HEAP: ${Math.round(s.heap_free / 1024)} KB` : 'HEAP: --';
+      if (s.state) { eyeState.mode = s.state; $('mode-lbl').textContent = 'MODE: ' + s.state.toUpperCase(); }
+      if (typeof s.button_seq === 'number') {
+        if (lastBtnSeq === -1) lastBtnSeq = s.button_seq;
+        else if (s.button_seq !== lastBtnSeq) {
+          lastBtnSeq = s.button_seq;
+          if (s.button_event === 'press') {
+            addBubble('ESP32', 'BOOT button pressed (Wi-Fi) -> starting voice input!', 'a');
+            startVoiceInput();
+          }
+        }
+      }
+    } catch {
+      wifiConnected = false;
+      if (!serialPort) {
+        $('led').className = 'led off';
+        $('esp-meta').textContent = 'ESP32 Offline';
+      }
+    }
+  }
+
+  // ---------- Gaze Pad ----------
+  const gazePad = $('gaze-pad'), gazeDot = $('gaze-dot');
+  let dragging = false;
+  function updateGaze(e) {
+    const r = gazePad.getBoundingClientRect();
+    const nx = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1));
+    const ny = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1));
+    gazeDot.style.left = `${(nx * 0.5 + 0.5) * 100}%`;
+    gazeDot.style.top = `${(ny * 0.5 + 0.5) * 100}%`;
+    sendEsp(`J:GAZE ${Math.round(nx * 12)} ${Math.round(ny * 5)}`);
+  }
+  gazePad.onpointerdown = (e) => { dragging = true; gazePad.setPointerCapture(e.pointerId); updateGaze(e); };
+  gazePad.onpointermove = (e) => { if (dragging) updateGaze(e); };
+  gazePad.onpointerup = () => { dragging = false; };
+
+  // ---------- Vision (Camera / Screen) ----------
+  let camStream = null;
+  async function toggleMedia(kind) {
+    const vid = $('cam-video');
+    if (camStream) {
+      camStream.getTracks().forEach((t) => t.stop());
+      camStream = null; vid.srcObject = null; vid.style.display = 'none'; $('cam-lbl').textContent = 'Off';
+      return;
+    }
+    try {
+      camStream = kind === 'screen'
+        ? await navigator.mediaDevices.getDisplayMedia({ video: true })
+        : await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 360 } });
+      vid.srcObject = camStream; vid.style.display = 'block';
+      $('cam-lbl').textContent = kind === 'screen' ? 'Screen' : 'Camera';
+    } catch (e) { addBubble('VISION', e.message, 'e'); }
+  }
+  function captureVideoBase64() {
+    const vid = $('cam-video');
+    if (!camStream || !vid.videoWidth) return null;
+    const c = document.createElement('canvas');
+    c.width = 640; c.height = Math.round((vid.videoHeight / vid.videoWidth) * 640);
+    c.getContext('2d').drawImage(vid, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.8).split(',')[1] || null;
+  }
+
+  // ---------- TTS (Fish Audio + ChromeOS SpeechSynthesis Fallback) ----------
+  let curAudio = null;
+  async function speak(text) {
+    if (!cfg.ttsEnabled || !text) return;
+    if (curAudio) { curAudio.pause(); curAudio = null; }
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+    sendEsp('J:STATE speaking');
+    const clean = text.replace(/```[\s\S]*?```/g, ' code ').replace(/[*_`#]/g, '').trim().slice(0, 600);
+    if (cfg.fishKey) {
+      try {
+        const res = await fetch('https://api.fish.audio/v1/tts', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${cfg.fishKey}`, 'Content-Type': 'application/json', model: 's2.1-pro-free' },
+          body: JSON.stringify({ text: clean, reference_id: cfg.fishVoice, format: 'mp3', latency: 'balanced' }),
+        });
+        if (res.ok) {
+          const url = URL.createObjectURL(await res.blob());
+          curAudio = new Audio(url);
+          curAudio.onended = () => { URL.revokeObjectURL(url); curAudio = null; sendEsp('J:AUTO'); };
+          await curAudio.play();
+          return;
+        }
+      } catch {}
+    }
+    if ('speechSynthesis' in window) {
+      const u = new SpeechSynthesisUtterance(clean);
+      u.onend = () => sendEsp('J:AUTO');
+      window.speechSynthesis.speak(u);
+    }
+  }
+
+  // ---------- STT (ChromeOS Web Speech API) ----------
+  let recog = null, listening = false, micMuted = false;
+  function startVoiceInput() {
+    if (micMuted) { $('voice-note').textContent = 'Mic is muted'; return; }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { $('voice-note').textContent = 'Web Speech API unavailable'; return; }
+    if (listening && recog) { recog.stop(); return; }
+    recog = new SR();
+    recog.lang = 'en-US';
+    recog.interimResults = false;
+    listening = true;
+    $('btn-talk').textContent = 'Listening...';
+    sendEsp('J:STATE listening');
+    recog.onresult = (e) => {
+      const txt = e.results?.[0]?.[0]?.transcript?.trim();
+      if (txt) sendChat(txt);
+    };
+    recog.onerror = (e) => { $('voice-note').textContent = 'STT: ' + e.error; };
+    recog.onend = () => { listening = false; $('btn-talk').textContent = 'Talk'; };
+    recog.start();
+  }
+
+  // ---------- Cloud AI Chat (Gemini API or ESP32 On-Device AI — ZERO Local AI) ----------
+  const history = [];
+  function addBubble(who, text, cls = 'a', toolText = '') {
+    const d = document.createElement('div');
+    d.className = 'msg ' + cls;
+    const head = document.createElement('small');
+    head.textContent = who;
+    const body = document.createElement('div');
+    body.textContent = text;
+    d.append(head, body);
+    if (toolText) {
+      const tp = document.createElement('div');
+      tp.className = 'tool-pill';
+      tp.textContent = toolText;
+      d.appendChild(tp);
+    }
+    $('chat-log').appendChild(d);
+    $('chat-log').scrollTop = $('chat-log').scrollHeight;
+  }
+
+  async function sendChat(textOverride, imgOverride = null) {
+    const text = (textOverride ?? $('chat-input').value).trim();
+    if (!text || busy) return;
+    if (!textOverride) $('chat-input').value = '';
+    if (text.startsWith('J:')) { addBubble('CMD', text, 'u'); await sendEsp(text); return; }
+
+    busy = true;
+    addBubble('YOU', text, 'u');
+    sendEsp('J:STATE thinking');
+
+    try {
+      if (cfg.aiRoute === 'esp32') {
+        const base = (cfg.espUrl || '').replace(/\/+$/, '');
+        const r = await fetch(base + '/api/chat', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: text }), signal: AbortSignal.timeout(40000),
+        });
+        const j = await r.json();
+        const reply = j.reply || j.error || '(Empty reply)';
+        addBubble(`ESP32 AI · ${j.model || ''}`, reply, j.ok ? 'a' : 'e', j.tool_log || '');
+        if (j.ok) speak(reply);
+      } else {
+        const imgB64 = imgOverride || captureVideoBase64();
+        const memBlock = memory.facts.length
+          ? '\n\nLong-term memory:\n' + memory.facts.slice(-25).map((f) => `- ${f.text}`).join('\n')
+          : '';
+        const sys = 'You are Jarvis on ChromeOS, connected to an ESP32 with 0.96-inch blue Anki Cozmo OLED eyes. Keep replies concise and helpful. Start with [EYE:happy], [EYE:sad], [EYE:angry], [EYE:skeptic], [EYE:surprised], or [EYE:wink] to change eyes, and include [SAVE:fact] if the user shares a lasting fact to remember.' + memBlock;
+        const userContent = imgB64
+          ? [{ type: 'text', text }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${imgB64}` } }]
+          : text;
+        const msgs = [{ role: 'system', content: sys }, ...history.slice(-10), { role: 'user', content: userContent }];
+        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.geminiKey}` },
+          body: JSON.stringify({ model: cfg.model, messages: msgs, max_completion_tokens: 450 }),
+        });
+        if (!r.ok) throw new Error(`Gemini HTTP ${r.status}`);
+        const data = await r.json();
+        let reply = data?.choices?.[0]?.message?.content || '(Empty reply)';
+        const toolsUsed = [];
+        reply = reply.replace(/\[EYE:([a-z]+)\]/gi, (_, m) => {
+          const st = m.toLowerCase();
+          sendEsp(st === 'wink' ? 'J:WINK' : st === 'blink' ? 'J:BLINK' : `J:STATE ${st}`);
+          toolsUsed.push(`eye:${st}`);
+          return '';
+        }).replace(/\[SAVE:([^\]]+)\]/gi, (_, f) => {
+          if (addFact(f)) toolsUsed.push('memory_saved');
+          return '';
+        }).trim();
+        history.push({ role: 'user', content: text }, { role: 'assistant', content: reply });
+        addBubble(`JARVIS · ${cfg.model}`, reply, 'a', toolsUsed.join(' · '));
+        speak(reply);
+      }
+    } catch (e) {
+      sendEsp('J:STATE concerned');
+      addBubble('ERROR', e.message, 'e');
+    } finally {
+      busy = false;
+    }
+  }
+
+  // ---------- Wire UI Events ----------
+  $('esp-url').value = cfg.espUrl;
+  $('ai-route').value = cfg.aiRoute;
+  $('model-sel').value = cfg.model;
+  $('cfg-gem-key').value = cfg.geminiKey;
+  $('cfg-fish-key').value = cfg.fishKey;
+  $('cfg-fish-voice').value = cfg.fishVoice;
+  $('mic-vol').value = cfg.micVolume;
+  $('mic-pct').textContent = cfg.micVolume + '%';
+  $('btn-tts').textContent = cfg.ttsEnabled ? 'TTS: ON' : 'TTS: OFF';
+  $('btn-tts').classList.toggle('active', cfg.ttsEnabled);
+
+  $('esp-url').onchange = () => { cfg.espUrl = $('esp-url').value.trim(); saveCfg(); lastBtnSeq = -1; pollEspWifi(); };
+  $('ai-route').onchange = () => { cfg.aiRoute = $('ai-route').value; saveCfg(); };
+  $('model-sel').onchange = () => { cfg.model = $('model-sel').value; saveCfg(); };
+  $('btn-usb').onclick = connectWebSerial;
+  $('btn-tts').onclick = () => { cfg.ttsEnabled = !cfg.ttsEnabled; saveCfg(); $('btn-tts').textContent = cfg.ttsEnabled ? 'TTS: ON' : 'TTS: OFF'; $('btn-tts').classList.toggle('active', cfg.ttsEnabled); };
+  $('mic-vol').oninput = () => { micMuted = false; cfg.micVolume = Number($('mic-vol').value); saveCfg(); $('mic-pct').textContent = cfg.micVolume + '%'; };
+  $('btn-mic-mute').onclick = () => { micMuted = !micMuted; $('mic-pct').textContent = micMuted ? 'MUTE' : cfg.micVolume + '%'; };
+  $('btn-settings').onclick = () => $('settings-drawer').classList.toggle('open');
+  $('btn-save-cfg').onclick = () => {
+    cfg.geminiKey = $('cfg-gem-key').value.trim() || cfg.geminiKey;
+    cfg.fishKey = $('cfg-fish-key').value.trim();
+    cfg.fishVoice = $('cfg-fish-voice').value.trim() || DEFAULT_CFG.fishVoice;
+    saveCfg();
+    $('cfg-note').textContent = 'Settings saved to ChromeOS storage!';
+  };
+  $('btn-test-tts').onclick = () => speak('Jarvis ChromeOS Studio voice online.');
+  $('btn-orb-open').onclick = () => window.open((cfg.espUrl || 'http://192.168.0.205') + '/', '_blank', 'noopener,noreferrer');
+  $('btn-cam').onclick = () => toggleMedia('camera');
+  $('btn-screen').onclick = () => toggleMedia('screen');
+  $('btn-snap').onclick = () => sendChat('What do you see right now?');
+  $('btn-send').onclick = () => sendChat();
+  $('chat-input').onkeydown = (e) => { if (e.key === 'Enter') sendChat(); };
+  $('btn-talk').onclick = startVoiceInput;
+  $('btn-clear').onclick = () => { history.length = 0; $('chat-log').innerHTML = ''; addBubble('JARVIS', 'Chat cleared.', 'a'); };
+
+  $('btn-mem-add').onclick = () => {
+    if ($('mem-input').value.trim()) { addFact($('mem-input').value.trim()); $('mem-input').value = ''; }
+  };
+  $('mem-input').onkeydown = (e) => { if (e.key === 'Enter' && $('mem-input').value.trim()) { addFact($('mem-input').value.trim()); $('mem-input').value = ''; } };
+  $('btn-mem-export').onclick = () => {
+    const blob = new Blob([JSON.stringify({ ...memory, backedUpAt: new Date().toISOString() }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `jarvis-memory-chromeos-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+  };
+  $('btn-mem-import').onclick = () => $('mem-file').click();
+  $('mem-file').onchange = async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    try {
+      const j = JSON.parse(await f.text());
+      if (j && j.version === 1 && Array.isArray(j.facts)) {
+        for (const item of j.facts) addFact(item.text);
+        addBubble('MEMORY', `Imported ${j.facts.length} facts from ${f.name}!`, 'a');
+      }
+    } catch (err) { addBubble('MEMORY', 'Import failed: ' + err.message, 'e'); }
+  };
+
+  // Sandboxed WASM VM loader (unkernel-chromeos.html)
+  $('btn-vm').onclick = () => $('vm-box').classList.toggle('open');
+  $('btn-vm-close').onclick = () => $('vm-box').classList.remove('open');
+  $('btn-vm-pick').onclick = () => $('vm-file').click();
+  $('vm-file').onchange = async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const url = URL.createObjectURL(f);
+    $('vm-iframe').src = url + '?worker=0&cpus=1';
+  };
+  $('btn-vm-look').onclick = () => {
+    try {
+      const doc = $('vm-iframe').contentDocument;
+      const big = Array.from(doc?.querySelectorAll('canvas') || []).sort((a, b) => b.width * b.height - a.width * a.height)[0];
+      if (!big) { addBubble('VM', 'No rendered VM canvas found yet.', 'e'); return; }
+      const b64 = big.toDataURL('image/jpeg', 0.82).split(',')[1] || '';
+      if (b64) sendChat('Look at the sandboxed WASM VM screen and tell me what is on it.', b64);
+    } catch (err) { addBubble('VM', 'Cannot capture VM canvas: ' + err.message, 'e'); }
+  };
+
+  renderMemory();
+  startCozmoRenderer();
+  pollEspWifi();
+  setInterval(pollEspWifi, 2500);
+  addBubble('JARVIS', 'Jarvis Studio (ChromeOS Edition) ready! Connect your ESP32 via Wi-Fi or USB Serial, talk with Gemini Cloud or ESP32 On-Device AI, and back up your memory anytime.', 'a');
+})();
+</script>
+</body>
+</html>
