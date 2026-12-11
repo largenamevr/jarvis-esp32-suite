@@ -730,15 +730,29 @@
     } catch (err) { addBubble('MEMORY', 'Import failed: ' + err.message, 'e'); }
   };
 
-  // Sandboxed WASM VM loader (unkernel-chromeos.html)
+  // Sandboxed WASM VM loader (unkernel-chromeos.html / unkernel-chromeos-alpine.html)
+  let vmBlobUrl = null;
   $('btn-vm').onclick = () => $('vm-box').classList.toggle('open');
   $('btn-vm-close').onclick = () => $('vm-box').classList.remove('open');
   $('btn-vm-pick').onclick = () => $('vm-file').click();
   $('vm-file').onchange = async (e) => {
     const f = e.target.files?.[0];
     if (!f) return;
-    const url = URL.createObjectURL(f);
-    $('vm-iframe').src = url + '?worker=0&cpus=1';
+    try {
+      addBubble('VM', `Loading ${f.name} (${Math.round(f.size / 1048576)} MB)...`, 'a');
+      const rawHtml = await f.text();
+      // Inject a tiny shim so unkernel boots cleanly in single-CPU page-thread mode
+      // inside a blob: iframe without hitting Vite IIFE's "undefined" worker base URL.
+      const shim = '<script>(function(){try{Object.defineProperty(window,"crossOriginIsolated",{get:function(){return false;},configurable:true});}catch(e){}var _U=window.URL;window.URL=new Proxy(_U,{construct:function(t,a){if(a.length>=2&&(a[1]==="undefined"||a[1]===void 0))a=[a[0],location.href];return Reflect.construct(t,a);}});})();<\/script>';
+      const patched = rawHtml.includes('<head>')
+        ? rawHtml.replace('<head>', '<head>' + shim)
+        : shim + rawHtml;
+      if (vmBlobUrl) URL.revokeObjectURL(vmBlobUrl);
+      vmBlobUrl = URL.createObjectURL(new Blob([patched], { type: 'text/html' }));
+      $('vm-iframe').src = vmBlobUrl;
+    } catch (err) {
+      addBubble('VM', 'Failed to load unkernel HTML: ' + err.message, 'e');
+    }
   };
   $('btn-vm-look').onclick = () => {
     try {
