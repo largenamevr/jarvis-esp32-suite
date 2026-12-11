@@ -514,6 +514,27 @@ static void jarvis_handle_line_reply(char *line, jarvis_ctrl_t *ctrl, int64_t no
 
     if (strcmp(cmd, "PING") == 0) {
         if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:PONG esp32-oled-eyes\n");
+    } else if (strcmp(cmd, "FB") == 0) {
+        // Fast RLE-hex dump of the exact 1024-byte physical OLED framebuffer over USB (~20ms @ 115200 baud)
+        static const char HEX[] = "0123456789ABCDEF";
+        char line_out[1024];
+        size_t pos = 0;
+        line_out[pos++] = 'J'; line_out[pos++] = ':'; line_out[pos++] = 'F'; line_out[pos++] = 'B'; line_out[pos++] = ' ';
+        size_t i = 0;
+        while (i < OLED_BUF_SIZE && pos + 6 < sizeof(line_out)) {
+            uint8_t val = s_fb[i];
+            uint8_t run = 1;
+            while (i + run < OLED_BUF_SIZE && s_fb[i + run] == val && run < 255) run++;
+            line_out[pos++] = HEX[(run >> 4) & 0xF];
+            line_out[pos++] = HEX[run & 0xF];
+            line_out[pos++] = HEX[(val >> 4) & 0xF];
+            line_out[pos++] = HEX[val & 0xF];
+            i += run;
+        }
+        line_out[pos++] = '\n';
+#if JARVIS_SERIAL_ENABLE
+        uart_write_bytes(JARVIS_UART_PORT, line_out, pos);
+#endif
     } else if (strncmp(cmd, "MEM_RES ", 8) == 0) {
 #if WIFI_BRIDGE_ENABLE
         ai_agent_on_usb_mem_response(cmd + 8);

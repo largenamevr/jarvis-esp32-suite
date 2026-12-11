@@ -151,32 +151,38 @@ export default function App() {
 
   useEffect(() => {
     let alive = true;
+    let slowTick = 0;
     const poll = async () => {
       if (!alive || busy) return;
       try {
-        const [es, pc, bt, mem, net, ll] = await Promise.all([
-          fetch('/api/esp32/status').then((r) => r.json()),
-          fetch('/api/pc/stats').then((r) => r.json()),
-          fetch('/api/bt/devices').then((r) => r.json()).catch(() => ({ devices: [], activeProfile: '' })),
-          fetch('/api/memory').then((r) => r.json()).catch(() => ({ facts: [], factCount: 0, openCommitmentCount: 0 })),
-          fetch('/api/network/status').then((r) => r.json()).catch(() => ({ online: true, hotspotActive: false, urls: [] })),
-          fetch('/api/local-ai/status').then((r) => r.json()).catch(() => ({ ok: false })),
-        ]);
+        const es = await fetch('/api/esp32/status').then((r) => r.json());
         if (alive) {
           setEspStatus(es);
           if (es?.state) setLocalEyeState(es.state);
-          setPcStats(pc);
-          setBtInfo(bt);
-          setMemInfo(mem);
-          setNetInfo(net);
-          setLlamaOk(Boolean(ll?.ok));
         }
+        if (slowTick % 4 === 0) {
+          const [pc, bt, mem, net, ll] = await Promise.all([
+            fetch('/api/pc/stats').then((r) => r.json()).catch(() => null),
+            fetch('/api/bt/devices').then((r) => r.json()).catch(() => ({ devices: [], activeProfile: '' })),
+            fetch('/api/memory').then((r) => r.json()).catch(() => ({ facts: [], factCount: 0, openCommitmentCount: 0 })),
+            fetch('/api/network/status').then((r) => r.json()).catch(() => ({ online: true, hotspotActive: false, urls: [] })),
+            fetch('/api/local-ai/status').then((r) => r.json()).catch(() => ({ ok: false })),
+          ]);
+          if (alive) {
+            if (pc) setPcStats(pc);
+            setBtInfo(bt);
+            setMemInfo(mem);
+            setNetInfo(net);
+            setLlamaOk(Boolean(ll?.ok));
+          }
+        }
+        slowTick++;
       } catch {
         // ignore transient errors
       }
     };
     poll();
-    const id = setInterval(poll, 2500);
+    const id = setInterval(poll, 3000);
     return () => {
       alive = false;
       clearInterval(id);
@@ -862,13 +868,7 @@ export default function App() {
               </div>
             </div>
 
-            <OledMirror
-              state={localEyeState || eyeState}
-              gazeX={gaze.dx}
-              gazeY={gaze.dy}
-              blinkSeq={blinkSeq}
-              winkSeq={winkSeq}
-            />
+            <OledMirror paused={busy} />
           </section>
 
           <section className="card">

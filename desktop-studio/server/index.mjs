@@ -238,6 +238,43 @@ let usbConnected = false;
 let usbState = 'idle';
 let usbRxBuf = '';
 let usbLastPong = 0;
+let usbFbWaiter = null;
+
+function decodeRleHexFb(hexStr) {
+  const out = Buffer.alloc(1024, 0);
+  const s = String(hexStr || '').trim();
+  let o = 0;
+  for (let i = 0; i + 3 < s.length && o < 1024; i += 4) {
+    const run = parseInt(s.slice(i, i + 2), 16);
+    const val = parseInt(s.slice(i + 2, i + 4), 16);
+    if (!Number.isFinite(run) || !Number.isFinite(val)) break;
+    const end = Math.min(1024, o + run);
+    out.fill(val, o, end);
+    o = end;
+  }
+  return o > 0 ? out : null;
+}
+
+async function fetchUsbFramebuffer() {
+  const ok = await ensureUsbSerial();
+  if (!ok || !usbFd) return null;
+  return await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (usbFbWaiter) usbFbWaiter = null;
+      resolve(null);
+    }, 150);
+    usbFbWaiter = (buf) => {
+      clearTimeout(timer);
+      usbFbWaiter = null;
+      resolve(buf);
+    };
+    usbFd.write('J:FB\n').catch(() => {
+      clearTimeout(timer);
+      usbFbWaiter = null;
+      resolve(null);
+    });
+  });
+}
 
 async function detectUsbPort() {
   if (config.esp32Url && (config.esp32Url.startsWith('/dev/') || /^COM\d+$/i.test(config.esp32Url))) {
@@ -284,6 +321,7 @@ function triggerButtonAsk() {
 }
 
 async function ensureUsbSerial() {
+  if (activePort !== 4242) return false; // Background daemon on 4242 exclusively owns USB serial!
   if (config.esp32Url && /^https?:\/\//i.test(config.esp32Url)) return false;
   if (usbConnected && usbFd && usbPortPath && existsSync(usbPortPath)) return true;
 
@@ -323,6 +361,9 @@ async function ensureUsbSerial() {
         usbRxBuf = usbRxBuf.slice(nl + 1);
         if (line.startsWith('J:PONG')) {
           usbLastPong = Date.now();
+        } else if (line.startsWith('J:FB ')) {
+          const decoded = decodeRleHexFb(line.slice(5));
+          if (decoded && usbFbWaiter) usbFbWaiter(decoded);
         } else if (line === 'J:BTN press') {
           triggerButtonAsk();
         } else if (line === 'J:MEM_GET') {
@@ -389,6 +430,19 @@ async function esp32SendCmd(line) {
   else if (clean === 'J:AUTO') usbState = 'idle';
   fbCacheAt = 0; // Invalidate OLED mirror cache immediately on eye change!
 
+  // When running as Electron on port 4245, forward ESP32 commands to the 4242 daemon that owns USB
+  if (activePort !== 4242) {
+    try {
+      const r = await fetch('http://127.0.0.1:4242/api/esp32/cmd', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ line: clean }),
+        signal: AbortSignal.timeout(2000),
+      });
+      if (r.ok) return await r.json();
+    } catch {}
+  }
+
   const sendHttp = async (baseUrl) => {
     const res = await fetch(`${baseUrl}/api/cmd`, {
       method: 'POST',
@@ -429,6 +483,12 @@ async function esp32SendCmd(line) {
 }
 
 async function esp32GetStatus() {
+  if (activePort !== 4242) {
+    try {
+      const r = await fetch('http://127.0.0.1:4242/api/esp32/status', { signal: AbortSignal.timeout(1500) });
+      if (r.ok) return await r.json();
+    } catch {}
+  }
   const target = normalizeUrl(config.esp32Url);
   const fetchHttpStatus = async (baseUrl) => {
     const res = await fetch(`${baseUrl}/api/status`, {
@@ -784,7 +844,11 @@ const TOOLS = [
   },
 ];
 
-async function listBluetoothDevices() {
+let btCache = null;
+let btCacheAt = 0;
+
+async function listBluetoothDevices(force = false) {
+  if (!force && btCache && Date.now() - btCacheAt < 15000) return btCache;
   let pairedOut = '';
   let connOut = '';
   try {
@@ -826,7 +890,10 @@ async function listBluetoothDevices() {
     // ignore pactl errors if unavailable
   }
 
-  return { devices, defaultSink, defaultSource, btCard, activeProfile };
+  const result = { devices, defaultSink, defaultSource, btCard, activeProfile };
+  btCache = result;
+  btCacheAt = Date.now();
+  return result;
 }
 
 async function setBluetoothAudioProfile(mac, mode = 'headset') {
@@ -1522,34 +1589,58 @@ function renderFallbackCozmoFb(stateName = 'idle') {
 
 async function getEsp32Framebuffer() {
   const now = Date.now();
-  if (fbCacheBuf && now - fbCacheAt < 80) return fbCacheBuf;
+  if (fbCacheBuf && now - fbCacheAt < 15) return fbCacheBuf;
   if (fbInFlight) return fbInFlight;
   const target = normalizeUrl(config.esp32Url);
   const base = /^https?:\/\//i.test(target) ? target : DEFAULT_WIFI_FALLBACK;
-  if (now < fbWifiFailUntil) {
-    fbCacheBuf = renderFallbackCozmoFb(usbState);
-    fbCacheAt = now;
-    return fbCacheBuf;
-  }
   fbInFlight = (async () => {
-    try {
-      const r = await fetch(`${base}/api/fb`, { signal: AbortSignal.timeout(250) });
-      if (r.ok) {
-        const buf = Buffer.from(await r.arrayBuffer());
-        if (buf.length === 1024) {
-          fbCacheBuf = buf;
-          fbCacheAt = Date.now();
-          fbWifiFailUntil = 0;
-          return buf;
+    // 0. If running as Electron desktop app on another port (e.g. 4245), share the background daemon's fast USB stream!
+    if (activePort !== 4242) {
+      try {
+        const r = await fetch('http://127.0.0.1:4242/api/esp32/fb', { signal: AbortSignal.timeout(200) });
+        if (r.ok) {
+          const buf = Buffer.from(await r.arrayBuffer());
+          if (buf.length === 1024) {
+            fbCacheBuf = buf;
+            fbCacheAt = Date.now();
+            return buf;
+          }
         }
-      }
-    } catch {
-      // Back off Wi-Fi probe for 3s so frames stay instant instead of stalling!
-      fbWifiFailUntil = Date.now() + 3000;
+      } catch {}
     }
-    fbCacheBuf = renderFallbackCozmoFb(usbState);
-    fbCacheAt = Date.now();
-    return fbCacheBuf;
+    // 1. Prefer fast USB Serial RLE framebuffer (~45ms, never stall into Wi-Fi when USB is connected!)
+    if (!/^https?:\/\//i.test(target)) {
+      const usbBuf = await fetchUsbFramebuffer();
+      if (usbBuf && usbBuf.length === 1024) {
+        fbCacheBuf = usbBuf;
+        fbCacheAt = Date.now();
+        return usbBuf;
+      }
+      if (usbConnected && fbCacheBuf) {
+        return fbCacheBuf; // Skip 900ms Wi-Fi stall on a single dropped USB frame
+      }
+    }
+    // 2. Wi-Fi HTTP fallback only when unplugged from USB
+    if (now >= fbWifiFailUntil || !fbCacheBuf) {
+      try {
+        const r = await fetch(`${base}/api/fb`, {
+          headers: { Connection: 'close' },
+          signal: AbortSignal.timeout(600),
+        });
+        if (r.ok) {
+          const buf = Buffer.from(await r.arrayBuffer());
+          if (buf.length === 1024) {
+            fbCacheBuf = buf;
+            fbCacheAt = Date.now();
+            fbWifiFailUntil = 0;
+            return buf;
+          }
+        }
+      } catch {
+        fbWifiFailUntil = Date.now() + 800;
+      }
+    }
+    return fbCacheBuf || null;
   })().finally(() => {
     fbInFlight = null;
   });
@@ -1773,6 +1864,10 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && url.pathname === '/api/esp32/fb') {
       const buf = await getEsp32Framebuffer();
+      if (!buf) {
+        res.writeHead(502);
+        return res.end();
+      }
       res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' });
       return res.end(buf);
     }
@@ -1911,7 +2006,6 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && url.pathname === '/api/network/status') {
-      await checkInternetAndBroadcast();
       return sendJson(res, 200, {
         ok: true,
         online: netOnline,

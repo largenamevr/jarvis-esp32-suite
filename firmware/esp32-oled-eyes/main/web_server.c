@@ -401,7 +401,7 @@ void web_ui_start(web_ui_cmd_cb_t cmd_cb, web_ui_snapshot_cb_t snap_cb, web_ui_f
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wifi_cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
-    esp_wifi_set_max_tx_power(60);
+    esp_wifi_set_max_tx_power(74);
     esp_wifi_set_ps(WIFI_PS_NONE);
 
     ESP_LOGI(TAG, "Connecting to Wi-Fi \"%s\"...", WIFI_BRIDGE_SSID);
