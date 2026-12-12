@@ -25,10 +25,17 @@ static uint8_t s_target_bda[6] = {0};
 static bool s_has_saved_bda = false;
 static uint8_t s_saved_bda[6] = {0};
 
-// Simple 44.1 kHz stereo sine chime synthesizer for A2DP Source audio feedback
+// Simple 44.1 kHz stereo sine chime synthesizer + 16 kHz mono PCM ring buffer for TTS streaming
 static volatile int s_tone_samples_left = 0;
 static volatile float s_tone_freq = 660.0f;
 static float s_tone_phase = 0.0f;
+
+#define PCM_RING_SAMPLES 8192 // 16 KB = ~512 ms of 16 kHz 16-bit mono TTS audio
+static int16_t s_pcm_ring[PCM_RING_SAMPLES];
+static volatile uint32_t s_pcm_head = 0;
+static volatile uint32_t s_pcm_tail = 0;
+static float s_resample_acc = 0.0f;
+static int16_t s_last_sample = 0;
 
 static void bda_to_str(const uint8_t bda[6], char out[18])
 {
@@ -136,6 +143,26 @@ static int32_t a2d_data_cb(uint8_t *data, int32_t len)
     if (len <= 0 || !data) return 0;
     int16_t *pcm = (int16_t *)data;
     int frames = len / 4; // 16-bit stereo = 4 bytes per frame
+
+    // Priority 1: Streamed TTS voice audio from 16 kHz mono ring buffer (upsampled to 44.1 kHz stereo)
+    uint32_t avail = s_pcm_head - s_pcm_tail;
+    if (avail > 0) {
+        const float ratio = 16000.0f / 44100.0f;
+        for (int i = 0; i < frames; i++) {
+            s_resample_acc += ratio;
+            while (s_resample_acc >= 1.0f && s_pcm_tail != s_pcm_head) {
+                s_last_sample = s_pcm_ring[s_pcm_tail % PCM_RING_SAMPLES];
+                s_pcm_tail++;
+                s_resample_acc -= 1.0f;
+            }
+            int16_t s = (s_pcm_tail != s_pcm_head) ? s_last_sample : 0;
+            pcm[i * 2] = s;
+            pcm[i * 2 + 1] = s;
+        }
+        return len;
+    }
+
+    // Priority 2: UI / notification chimes
     if (s_tone_samples_left <= 0) {
         memset(data, 0, (size_t)len);
         return len;
@@ -391,6 +418,36 @@ void bt_audio_play_chime(int freq_hz, int duration_ms)
     if (duration_ms > 1000) duration_ms = 1000;
     s_tone_freq = (float)freq_hz;
     s_tone_samples_left = (44100 * duration_ms) / 1000;
+}
+
+bool bt_audio_is_connected(void)
+{
+    return s_st.connected;
+}
+
+size_t bt_audio_write_pcm16k(const uint8_t *data, size_t len)
+{
+    if (!s_st.connected || !data || len < 2) return 0;
+    size_t samples = len / 2;
+    const int16_t *src = (const int16_t *)data;
+    size_t written = 0;
+    while (written < samples) {
+        if (!s_st.connected) break;
+        uint32_t used = s_pcm_head - s_pcm_tail;
+        if (used >= PCM_RING_SAMPLES - 64) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+            continue;
+        }
+        uint32_t free_slots = (PCM_RING_SAMPLES - 1) - used;
+        size_t chunk = samples - written;
+        if (chunk > free_slots) chunk = free_slots;
+        for (size_t i = 0; i < chunk; i++) {
+            s_pcm_ring[s_pcm_head % PCM_RING_SAMPLES] = src[written + i];
+            s_pcm_head++;
+        }
+        written += chunk;
+    }
+    return written * 2;
 }
 
 void bt_audio_get_status(bt_audio_status_t *out)

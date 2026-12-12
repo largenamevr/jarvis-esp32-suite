@@ -1963,7 +1963,26 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/chat') {
       const body = await readJson(req);
       const result = await handleChat(String(body.message || ''), body.imageBase64 || null);
+      if (result?.reply && config.ttsEnabled) {
+        streamTtsToEsp32Headphones(result.reply).catch(() => {});
+      }
       return sendJson(res, 200, result);
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/esp32/speak') {
+      const body = await readJson(req);
+      const ok = await streamTtsToEsp32Headphones(String(body.text || ''));
+      return sendJson(res, 200, { ok });
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/wakeword') {
+      return sendJson(res, 200, { ok: true, enabled: wakewordEnabled, listening: wakewordRunning });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/wakeword') {
+      const body = await readJson(req);
+      if (typeof body.enabled === 'boolean') wakewordEnabled = body.enabled;
+      return sendJson(res, 200, { ok: true, enabled: wakewordEnabled, listening: wakewordRunning });
     }
 
     // OpenAI-compatible Antigravity / Jarvis gateway for ESP32, Mobile App, OpenClaw & Hermes
@@ -2270,6 +2289,162 @@ const server = http.createServer(async (req, res) => {
 let lastButtonSeq = null;
 let buttonAskRunning = false;
 
+// ---------- TTS Streaming to ESP32 Bluetooth Headphones + Headless USB/Wi-Fi Wakeword ----------
+let lastKnownEsp32Http = 'http://192.168.0.205';
+let wakewordEnabled = true;
+let wakewordRunning = false;
+
+async function resolveEsp32HttpBase() {
+  if (config.esp32Url && /^https?:\/\//i.test(config.esp32Url)) {
+    lastKnownEsp32Http = config.esp32Url.replace(/\/+$/, '');
+    return lastKnownEsp32Http;
+  }
+  return lastKnownEsp32Http;
+}
+
+async function streamTtsToEsp32Headphones(text) {
+  const clean = String(text || '').trim();
+  if (!clean) return false;
+  const base = await resolveEsp32HttpBase();
+  try {
+    const stRes = await fetch(`${base}/api/bt/status`, { signal: AbortSignal.timeout(1500) });
+    if (!stRes.ok) return false;
+    const st = await stRes.json();
+    if (!st?.connected) return false;
+
+    const tts = await synthesizeTtsWithFallback(clean);
+    if (!tts?.ok || !tts?.audio) return false;
+
+    const pcmBuf = await new Promise((resolve, reject) => {
+      const ff = spawn('ffmpeg', [
+        '-loglevel', 'error',
+        '-i', 'pipe:0',
+        '-ar', '16000',
+        '-ac', '1',
+        '-f', 's16le',
+        'pipe:1',
+      ]);
+      const chunks = [];
+      ff.stdout.on('data', (c) => chunks.push(c));
+      ff.on('error', reject);
+      ff.on('close', (code) => (code === 0 ? resolve(Buffer.concat(chunks)) : reject(new Error(`ffmpeg ${code}`))));
+      ff.stdin.end(tts.audio);
+    });
+
+    if (!pcmBuf.length) return false;
+    const r = await fetch(`${base}/api/bt/audio`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: pcmBuf,
+      signal: AbortSignal.timeout(30000),
+    });
+    return r.ok;
+  } catch (err) {
+    console.warn('[esp32-bt-tts] failed:', err.message);
+    return false;
+  }
+}
+
+function wavRmsEnergy(buf) {
+  if (!buf || buf.length < 48) return 0;
+  let sumSq = 0;
+  let n = 0;
+  for (let i = 44; i + 1 < buf.length; i += 2) {
+    const s = buf.readInt16LE(i);
+    sumSq += s * s;
+    n++;
+  }
+  return n ? Math.sqrt(sumSq / n) : 0;
+}
+
+function recordWavChunk(seconds) {
+  return new Promise((resolve) => {
+    const tmp = path.join(os.tmpdir(), `jarvis-wake-${Date.now()}.wav`);
+    const rec = spawn('arecord', ['-q', '-f', 'S16_LE', '-r', '16000', '-c', '1', '-d', String(seconds), tmp]);
+    rec.on('error', () => resolve(null));
+    rec.on('close', async (code) => {
+      if (code !== 0 || !existsSync(tmp)) return resolve(null);
+      try {
+        const buf = await fs.readFile(tmp);
+        fs.unlink(tmp).catch(() => {});
+        resolve(buf);
+      } catch {
+        resolve(null);
+      }
+    });
+  });
+}
+
+async function startHeadlessWakewordLoop() {
+  if (activePort !== 4242 || process.platform !== 'linux') return;
+  if (!findWhisperBin() || !findWhisperModel()) {
+    console.log('[wakeword] whisper-cli/model not found; headless wakeword disabled.');
+    return;
+  }
+  console.log('[wakeword] Headless "Jarvis" wakeword active (works over USB or Wi-Fi whenever ESP32 is connected)');
+  while (true) {
+    try {
+      if (!wakewordEnabled || buttonAskRunning) {
+        wakewordRunning = false;
+        await new Promise((r) => setTimeout(r, 1000));
+        continue;
+      }
+      // Only listen when ESP32 is reachable over USB or Wi-Fi
+      let espConnected = Boolean(usbConnected);
+      if (!espConnected) {
+        try {
+          const base = await resolveEsp32HttpBase();
+          const st = await fetch(`${base}/api/status`, { signal: AbortSignal.timeout(1200) });
+          espConnected = st.ok;
+        } catch {}
+      }
+      if (!espConnected) {
+        wakewordRunning = false;
+        await new Promise((r) => setTimeout(r, 2500));
+        continue;
+      }
+
+      wakewordRunning = true;
+      const wav = await recordWavChunk(2);
+      if (!wav || wavRmsEnergy(wav) < 320) continue;
+
+      const text = await transcribeWithWhisper(wav, 'audio/wav').catch(() => '');
+      if (!text) continue;
+      const m = /\b(jarvis|jarvas|jervis)\b[\s,.:!?-]*(.*)/i.exec(text);
+      if (!m) continue;
+
+      console.log(`[wakeword] Heard: "${text}"`);
+      buttonAskRunning = true;
+      await esp32SendCmd('J:STATE listening').catch(() => {});
+      await esp32SendCmd('J:BT chime').catch(() => {});
+
+      let query = (m[2] || '').trim();
+      if (query.length < 3) {
+        const followWav = await recordWavChunk(4);
+        if (followWav && wavRmsEnergy(followWav) >= 220) {
+          query = (await transcribeWithWhisper(followWav, 'audio/wav').catch(() => '')).trim();
+        }
+      }
+
+      if (query.length >= 2) {
+        console.log(`[wakeword] Query: "${query}"`);
+        await esp32SendCmd('J:STATE thinking').catch(() => {});
+        const res = await handleChat(query, null);
+        const reply = res?.reply || 'Done.';
+        await esp32SendCmd(`J:TEXT ${reply.replace(/[\r\n]+/g, ' ').slice(0, 180)}`).catch(() => {});
+        await streamTtsToEsp32Headphones(reply);
+      } else {
+        await esp32SendCmd('J:AUTO').catch(() => {});
+      }
+      buttonAskRunning = false;
+    } catch (err) {
+      buttonAskRunning = false;
+      console.warn('[wakeword] loop error:', err.message);
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  }
+}
+
 // Prevent USB serial disconnect (SIGHUP) from killing the background daemon
 const DLAM_WORKFLOWS_PATH = path.join(os.homedir(), 'Jarvis', 'ESP32-Memory', 'dlam_workflows.json');
 
@@ -2407,6 +2582,7 @@ export async function startServer(port = PORT) {
   }
   ensureHidWorker();
   startButtonWatcher();
+  startHeadlessWakewordLoop().catch(() => {});
   checkInternetAndBroadcast().catch(() => {});
   setInterval(() => checkInternetAndBroadcast().catch(() => {}), 15000);
   return new Promise((resolve) => {

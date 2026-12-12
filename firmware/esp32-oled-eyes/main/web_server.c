@@ -418,6 +418,39 @@ static esp_err_t handle_bt_chime(httpd_req_t *req)
     return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
+static esp_err_t handle_bt_audio(httpd_req_t *req)
+{
+    add_cors_headers(req);
+    httpd_resp_set_type(req, "application/json");
+    if (!bt_audio_is_connected()) {
+        return httpd_resp_sendstr(req, "{\"ok\":false,\"error\":\"no headphones connected\"}");
+    }
+    if (s_cmd_cb) {
+        char rep[32];
+        s_cmd_cb("J:STATE speaking", rep, sizeof(rep));
+    }
+    uint8_t buf[1024];
+    int remaining = req->content_len;
+    size_t total_written = 0;
+    while (remaining > 0) {
+        int to_read = remaining > (int)sizeof(buf) ? (int)sizeof(buf) : remaining;
+        int r = httpd_req_recv(req, (char *)buf, to_read);
+        if (r <= 0) {
+            if (r == HTTPD_SOCK_ERR_TIMEOUT) continue;
+            break;
+        }
+        total_written += bt_audio_write_pcm16k(buf, (size_t)r);
+        remaining -= r;
+    }
+    if (s_cmd_cb) {
+        char rep[32];
+        s_cmd_cb("J:AUTO", rep, sizeof(rep));
+    }
+    char out[96];
+    int n = snprintf(out, sizeof(out), "{\"ok\":true,\"bytes\":%u}", (unsigned)total_written);
+    return httpd_resp_send(req, out, n);
+}
+
 static void start_http_server(void)
 {
     if (s_httpd != NULL) return;
@@ -447,6 +480,7 @@ static void start_http_server(void)
         {.uri = "/api/bt/connect",    .method = HTTP_POST,    .handler = handle_bt_connect},
         {.uri = "/api/bt/disconnect", .method = HTTP_POST,    .handler = handle_bt_disconnect},
         {.uri = "/api/bt/chime",      .method = HTTP_POST,    .handler = handle_bt_chime},
+        {.uri = "/api/bt/audio",      .method = HTTP_POST,    .handler = handle_bt_audio},
         {.uri = "/api/reboot",        .method = HTTP_POST,    .handler = handle_reboot},
         {.uri = "/api/cmd",           .method = HTTP_OPTIONS, .handler = handle_options},
         {.uri = "/eye",               .method = HTTP_OPTIONS, .handler = handle_options},
