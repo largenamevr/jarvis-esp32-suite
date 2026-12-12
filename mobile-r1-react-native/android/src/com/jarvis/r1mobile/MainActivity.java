@@ -211,8 +211,10 @@ public class MainActivity extends Activity {
                             );
                             String line;
                             while (btConnected && (line = br.readLine()) != null) {
-                                if (line.startsWith("J:FB ")) {
-                                    lastBtFb = line.substring(5).trim();
+                                if (line.startsWith("J:FB64 ")) {
+                                    lastBtFb = "B64:" + line.substring(7).trim();
+                                } else if (line.startsWith("J:FB ")) {
+                                    lastBtFb = "RLE:" + line.substring(5).trim();
                                 }
                             }
                         } catch (Throwable ignored) {}

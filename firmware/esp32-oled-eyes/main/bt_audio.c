@@ -338,7 +338,7 @@ static void spp_event_cb(esp_spp_cb_event_t event, esp_spp_cb_param_t *param)
                 if (c == '\r' || c == '\n') {
                     if (s_spp_rx_len > 0) {
                         s_spp_rx_buf[s_spp_rx_len] = '\0';
-                        static char rep[1024];
+                        static char rep[1536];
                         strcpy(rep, "J:OK\n");
                         if (s_bt_cmd_cb) {
                             s_bt_cmd_cb(s_spp_rx_buf, rep, sizeof(rep));
@@ -349,7 +349,13 @@ static void spp_event_cb(esp_spp_cb_event_t event, esp_spp_cb_param_t *param)
                                 rep[rlen++] = '\n';
                                 rep[rlen] = '\0';
                             }
-                            esp_spp_write(s_spp_handle, (int)rlen, (uint8_t *)rep);
+                            // Chunk SPP writes to <=512 bytes so Bluedroid RFCOMM MTU never truncates frames
+                            size_t off = 0;
+                            while (off < rlen) {
+                                size_t chunk = (rlen - off > 512) ? 512 : (rlen - off);
+                                esp_spp_write(s_spp_handle, (int)chunk, (uint8_t *)(rep + off));
+                                off += chunk;
+                            }
                         }
                         s_spp_rx_len = 0;
                     }

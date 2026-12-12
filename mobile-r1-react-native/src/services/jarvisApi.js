@@ -104,15 +104,30 @@ export function decodeRleFbHex(hex) {
   return pos > 0 ? out : null;
 }
 
+export function decodeBase64Fb(b64) {
+  try {
+    const bin = atob(b64);
+    if (bin.length !== 1024) return null;
+    const out = new Uint8Array(1024);
+    for (let i = 0; i < 1024; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 export async function esp32FetchFb(esp32Url) {
   // 1. Prefer Bluetooth SPP live OLED mirror when connected (works 100% offline!)
   try {
     const st = btGetStatus();
     if (st.connected && window.JarvisBT && typeof window.JarvisBT.send === 'function') {
-      window.JarvisBT.send('J:FB');
+      window.JarvisBT.send('J:FB64');
       if (typeof window.JarvisBT.getLastFb === 'function') {
-        const hex = String(window.JarvisBT.getLastFb() || '');
-        const fb = decodeRleFbHex(hex);
+        const raw = String(window.JarvisBT.getLastFb() || '');
+        let fb = null;
+        if (raw.startsWith('B64:')) fb = decodeBase64Fb(raw.slice(4));
+        else if (raw.startsWith('RLE:')) fb = decodeRleFbHex(raw.slice(4));
+        else fb = decodeRleFbHex(raw);
         if (fb) return { fb, transport: 'bluetooth' };
       }
       return { fb: null, transport: 'bluetooth' };

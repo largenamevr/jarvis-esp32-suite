@@ -521,9 +521,9 @@ static void jarvis_handle_line_reply(char *line, jarvis_ctrl_t *ctrl, int64_t no
     if (strcmp(cmd, "PING") == 0) {
         if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:PONG esp32-oled-eyes\n");
     } else if (strcmp(cmd, "FB") == 0) {
-        // Fast RLE-hex dump of the exact 1024-byte physical OLED framebuffer over USB (~20ms @ 115200 baud)
+        // Fast RLE-hex dump of the exact 1024-byte physical OLED framebuffer (full 4128B buffer, never truncates!)
         static const char HEX[] = "0123456789ABCDEF";
-        char line_out[1024];
+        static char line_out[4128];
         size_t pos = 0;
         line_out[pos++] = 'J'; line_out[pos++] = ':'; line_out[pos++] = 'F'; line_out[pos++] = 'B'; line_out[pos++] = ' ';
         size_t i = 0;
@@ -545,6 +545,34 @@ static void jarvis_handle_line_reply(char *line, jarvis_ctrl_t *ctrl, int64_t no
         } else {
 #if JARVIS_SERIAL_ENABLE
             uart_write_bytes(JARVIS_UART_PORT, line_out, pos);
+#endif
+        }
+    } else if (strcmp(cmd, "FB64") == 0) {
+        // Fixed 1368-char Base64 dump of the entire 1024-byte physical OLED framebuffer (zero truncation on any screen!)
+        static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        static char b64_out[1400];
+        size_t pos = 0;
+        memcpy(b64_out, "J:FB64 ", 7);
+        pos = 7;
+        for (size_t i = 0; i < OLED_BUF_SIZE; i += 3) {
+            uint32_t a = s_fb[i];
+            uint32_t b = (i + 1 < OLED_BUF_SIZE) ? s_fb[i + 1] : 0;
+            uint32_t c = (i + 2 < OLED_BUF_SIZE) ? s_fb[i + 2] : 0;
+            uint32_t triple = (a << 16) | (b << 8) | c;
+            b64_out[pos++] = B64[(triple >> 18) & 0x3F];
+            b64_out[pos++] = B64[(triple >> 12) & 0x3F];
+            b64_out[pos++] = (i + 1 < OLED_BUF_SIZE) ? B64[(triple >> 6) & 0x3F] : '=';
+            b64_out[pos++] = (i + 2 < OLED_BUF_SIZE) ? B64[triple & 0x3F] : '=';
+        }
+        b64_out[pos++] = '\n';
+        b64_out[pos] = '\0';
+        if (reply_buf && reply_len > 0) {
+            size_t copy = (pos < reply_len - 1) ? pos : (reply_len - 1);
+            memcpy(reply_buf, b64_out, copy);
+            reply_buf[copy] = '\0';
+        } else {
+#if JARVIS_SERIAL_ENABLE
+            uart_write_bytes(JARVIS_UART_PORT, b64_out, pos);
 #endif
         }
     } else if (strncmp(cmd, "MEM_RES ", 8) == 0) {
