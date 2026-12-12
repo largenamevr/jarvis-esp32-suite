@@ -510,40 +510,63 @@ static void draw_rabbit_buddy(uint8_t *fb, int64_t now_ms, const r1_frame_ctx_t 
         px(fb, nx + 1, ny + 1, false);
     }
 
-    // Active agent badge in bottom-left corner
+    // Active agent badge in bottom-left corner (OpenRabbit OS)
     const char *b = ctx->backend_name ? ctx->backend_name : "gemini";
     char tag[8] = "GEM";
     if (strcmp(b, "antigravity") == 0) strcpy(tag, "AGY");
     else if (strcmp(b, "openclaw") == 0) strcpy(tag, "CLAW");
     else if (strcmp(b, "hermes") == 0) strcpy(tag, "HERM");
+    else if (strcmp(b, "litellm") == 0) strcpy(tag, "LITE");
     else if (strcmp(b, "local") == 0) strcpy(tag, "LOC");
-    draw_text(fb, 2, 55, tag, true);
+    fill_round_rect(fb, 1, 53, 28, 10, 3, true);
+    draw_text(fb, 4, 55, tag, false);
+    draw_text(fb, 66, 55, "OPENRABBIT", true);
 
     if (ctx->touch_active) {
-        draw_text(fb, 102, 55, "PET!", true);
+        draw_text(fb, 102, 4, "PET!", true);
     }
 }
 
-// ---------- Card 2: VOICE // AI ----------
+// ---------- Card 2: OPENRABBIT VOICE (Listen waveform / Wait pulse / Reply card) ----------
 static void draw_voice_ai_card(uint8_t *fb, int64_t now_ms, const r1_frame_ctx_t *ctx)
 {
     const char *st = ctx->eye_state ? ctx->eye_state : "idle";
-    bool active_voice = (strcmp(st, "listening") == 0 || strcmp(st, "speaking") == 0 || strcmp(st, "thinking") == 0);
+    bool is_listen = (strcmp(st, "listening") == 0);
+    bool is_wait   = (strcmp(st, "thinking") == 0);
+    bool is_speak  = (strcmp(st, "speaking") == 0);
 
-    if (active_voice) {
-        float t = (float)now_ms * 0.008f;
-        for (int i = 0; i < 16; i++) {
-            float wave = fabsf(sinf(t + i * 0.65f)) * 0.7f + fabsf(cosf(t * 1.4f - i * 0.35f)) * 0.3f;
-            int h = 4 + (int)(wave * 24.0f);
-            int x = 16 + i * 6;
-            int y = 36 - h / 2;
-            fill_rect(fb, x, y, 4, h, true);
+    // STATE 2: LISTEN — OpenRabbit 9-bar rounded vertical waveform (exact Canva Slide 4!)
+    if (is_listen || is_speak) {
+        draw_text(fb, is_listen ? 37 : 40, 3, is_listen ? "LISTENING" : "SPEAKING", true);
+        float t = (float)now_ms * 0.009f;
+        static const float env[9] = {0.35f, 0.55f, 0.78f, 0.95f, 1.0f, 0.95f, 0.78f, 0.55f, 0.35f};
+        for (int i = 0; i < 9; i++) {
+            float wave = 0.42f + 0.58f * fabsf(sinf(t + i * 0.75f));
+            int h = 6 + (int)(wave * env[i] * 32.0f);
+            int x = 18 + i * 11;
+            int y = 34 - h / 2;
+            fill_round_rect(fb, x, y, 6, h, 2, true);
         }
-        const char *label = (strcmp(st, "listening") == 0) ? "LISTENING..." :
-                            (strcmp(st, "thinking") == 0)  ? "THINKING..."  : "SPEAKING...";
-        draw_text(fb, 28, 54, label, true);
+        draw_text(fb, 18, 55, "HOP IN  ASK  ACT", true);
         return;
     }
+
+    // STATE 3: WAIT — OpenRabbit spinner-free breathing pulse (exact Canva Slide 8!)
+    if (is_wait) {
+        float pulse = 0.5f + 0.5f * sinf((float)now_ms * 0.006f);
+        int rw = 16 + (int)(pulse * 34.0f);
+        int rh = 10 + (int)(pulse * 18.0f);
+        fill_round_rect(fb, 64 - rw / 2, 28 - rh / 2, rw, rh, rh / 2, true);
+        if (rw > 12 && rh > 8) {
+            fill_round_rect(fb, 64 - (rw - 8) / 2, 28 - (rh - 6) / 2, rw - 8, rh - 6, (rh - 6) / 2, false);
+        }
+        draw_text(fb, 34, 53, "DIGGING...", true);
+        return;
+    }
+
+    // STATE 4: REPLY — Rounded OpenRabbit reply card drawn locally
+    draw_text(fb, 4, 2, "OPENRABBIT REPLY", true);
+    draw_rect(fb, 1, 12, 126, 42, true);
 
     // Word-wrap s_last_reply into lines of up to 20 chars + gentle auto-scroll if > 4 lines
     char lines[18][22];
@@ -574,16 +597,16 @@ static void draw_voice_ai_card(uint8_t *fb, int64_t now_ms, const r1_frame_ctx_t
     }
 
     for (int i = 0; i < 4 && (scroll + i) < n_lines; i++) {
-        draw_text(fb, 3, 18 + i * 10, lines[scroll + i], true);
+        draw_text(fb, 4, 15 + i * 9, lines[scroll + i], true);
     }
 
     if (n_lines > 4) {
-        int bar_h = 40 * 4 / n_lines;
+        int bar_h = 36 * 4 / n_lines;
         if (bar_h < 6) bar_h = 6;
-        int bar_y = 18 + (40 - bar_h) * scroll / (n_lines - 4);
-        fill_rect(fb, 125, bar_y, 2, bar_h, true);
+        int bar_y = 15 + (36 - bar_h) * scroll / (n_lines - 4);
+        fill_rect(fb, 124, bar_y, 2, bar_h, true);
     }
-    draw_text(fb, 2, 57, "L/R:CARD  PTT:TALK", true);
+    draw_text(fb, 2, 56, "L/R:CARD  PTT:TALK", true);
 }
 
 // ---------- Card 3: DLAM (Device Large Action Model) ----------
@@ -635,18 +658,18 @@ static void draw_dlam_card(uint8_t *fb, int64_t now_ms)
     draw_text(fb, 2, 56, "BOOT:NEXT HOLD R:RUN", true);
 }
 
-// ---------- Card 4: AGENTS HUB (Gemini / Antigravity / OpenClaw / Hermes / Local) ----------
+// ---------- Card 4: RABBIT HOLE (Agents Hub) ----------
 static void draw_agents_card(uint8_t *fb, const r1_frame_ctx_t *ctx)
 {
     const char *b = ctx->backend_name ? ctx->backend_name : "gemini";
-    static const char *names[5] = {"GEMINI", "ANTIGRAVITY", "OPENCLAW", "HERMES", "LOCAL"};
-    static const char *keys[5]  = {"gemini", "antigravity", "openclaw", "hermes", "local"};
+    static const char *names[6] = {"GEMINI", "ANTIGRAVITY", "OPENCLAW", "HERMES", "LITELLM", "LOCAL"};
+    static const char *keys[6]  = {"gemini", "antigravity", "openclaw", "hermes", "litellm", "local"};
 
-    for (int i = 0; i < 5; i++) {
-        int y = 4 + i * 10;
+    for (int i = 0; i < 6; i++) {
+        int y = 2 + i * 9;
         bool active = (strcmp(b, keys[i]) == 0);
         if (active) {
-            fill_round_rect(fb, 3, y - 1, 122, 9, 2, true);
+            fill_round_rect(fb, 3, y - 1, 122, 9, 3, true);
             draw_text(fb, 7, y, "*", false);
             draw_text(fb, 16, y, names[i], false);
             draw_text(fb, 92, y, "ON", false);
@@ -654,7 +677,7 @@ static void draw_agents_card(uint8_t *fb, const r1_frame_ctx_t *ctx)
             draw_text(fb, 16, y, names[i], true);
         }
     }
-    draw_text(fb, 2, 56, "L/R:CARD  HOLD R:SEL", true);
+    draw_text(fb, 2, 57, "RABBIT HOLE: HOLD R", true);
 }
 
 // ---------- Card 5: BLUETOOTH HEADPHONES PAIRING ----------
