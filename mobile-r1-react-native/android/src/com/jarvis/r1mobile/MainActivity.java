@@ -51,14 +51,16 @@ public class MainActivity extends Activity {
         w.setStatusBarColor(Color.parseColor("#0B0C10"));
         w.setNavigationBarColor(Color.parseColor("#0B0C10"));
 
-        if (Build.VERSION.SDK_INT >= 31) {
-            if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{
-                    Manifest.permission.BLUETOOTH_CONNECT,
-                    Manifest.permission.BLUETOOTH_SCAN
-                }, 101);
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{
+                        Manifest.permission.BLUETOOTH_CONNECT,
+                        Manifest.permission.BLUETOOTH_SCAN
+                    }, 101);
+                }
             }
-        }
+        } catch (Throwable ignored) {}
 
         webView = new WebView(this);
         webView.setBackgroundColor(Color.parseColor("#0B0C10"));
@@ -106,18 +108,33 @@ public class MainActivity extends Activity {
         });
     }
 
-    private class BtBridge {
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 101) {
+            notifyJsBtStatus("");
+        }
+    }
+
+    private boolean hasBtConnectPermission() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            return checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+        }
+        return true;
+    }
+
+    public class BtBridge {
         @JavascriptInterface
         public String status() {
             try {
                 JSONObject o = new JSONObject();
                 o.put("available", BluetoothAdapter.getDefaultAdapter() != null);
                 o.put("connected", btConnected);
-                o.put("name", btName);
-                o.put("mac", btMac);
+                o.put("name", btName != null ? btName : "");
+                o.put("mac", btMac != null ? btMac : "");
                 return o.toString();
-            } catch (Exception e) {
-                return "{\"available\":false,\"connected\":false}";
+            } catch (Throwable e) {
+                return "{\"available\":false,\"connected\":false,\"name\":\"\",\"mac\":\"\"}";
             }
         }
 
@@ -125,21 +142,34 @@ public class MainActivity extends Activity {
         public String listPaired() {
             JSONArray arr = new JSONArray();
             try {
+                if (!hasBtConnectPermission()) {
+                    if (Build.VERSION.SDK_INT >= 31) {
+                        runOnUiThread(() -> {
+                            try {
+                                requestPermissions(new String[]{
+                                    Manifest.permission.BLUETOOTH_CONNECT,
+                                    Manifest.permission.BLUETOOTH_SCAN
+                                }, 101);
+                            } catch (Throwable ignored) {}
+                        });
+                    }
+                    return "[]";
+                }
                 BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
                 if (adapter != null && adapter.isEnabled()) {
                     Set<BluetoothDevice> bonded = adapter.getBondedDevices();
                     if (bonded != null) {
                         for (BluetoothDevice d : bonded) {
                             JSONObject item = new JSONObject();
-                            item.put("name", d.getName() != null ? d.getName() : d.getAddress());
+                            String name = null;
+                            try { name = d.getName(); } catch (Throwable ignored) {}
+                            item.put("name", (name != null && !name.isEmpty()) ? name : d.getAddress());
                             item.put("mac", d.getAddress());
                             arr.put(item);
                         }
                     }
                 }
-            } catch (SecurityException se) {
-                notifyJsBtStatus("Grant Bluetooth permission in Android Settings");
-            } catch (Exception ignored) {}
+            } catch (Throwable ignored) {}
             return arr.toString();
         }
 
@@ -199,7 +229,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private class PhoneBridge {
+    public class PhoneBridge {
         @JavascriptInterface
         public String getPhoneInfo() {
             try {

@@ -5,10 +5,31 @@ export function normalizeBaseUrl(raw) {
   return s;
 }
 
+async function fetchWithTimeout(url, opts = {}, ms = 2500) {
+  if (typeof AbortController === 'undefined') {
+    return fetch(url, opts);
+  }
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fetch(url, { ...opts, signal: ctrl.signal });
+  } finally {
+    clearTimeout(t);
+  }
+}
+
 export function btGetStatus() {
   try {
-    if (typeof window !== 'undefined' && window.JarvisBT?.status) {
-      return JSON.parse(window.JarvisBT.status());
+    if (typeof window !== 'undefined' && window.JarvisBT && typeof window.JarvisBT.status === 'function') {
+      const parsed = JSON.parse(String(window.JarvisBT.status() || '{}'));
+      if (parsed && typeof parsed === 'object') {
+        return {
+          available: Boolean(parsed.available),
+          connected: Boolean(parsed.connected),
+          name: String(parsed.name || ''),
+          mac: String(parsed.mac || ''),
+        };
+      }
     }
   } catch {}
   return { available: false, connected: false, name: '', mac: '' };
@@ -16,8 +37,9 @@ export function btGetStatus() {
 
 export function btListPaired() {
   try {
-    if (typeof window !== 'undefined' && window.JarvisBT?.listPaired) {
-      return JSON.parse(window.JarvisBT.listPaired());
+    if (typeof window !== 'undefined' && window.JarvisBT && typeof window.JarvisBT.listPaired === 'function') {
+      const parsed = JSON.parse(String(window.JarvisBT.listPaired() || '[]'));
+      if (Array.isArray(parsed)) return parsed;
     }
   } catch {}
   return [];
@@ -25,8 +47,8 @@ export function btListPaired() {
 
 export function btConnect(mac) {
   try {
-    if (typeof window !== 'undefined' && window.JarvisBT?.connect) {
-      window.JarvisBT.connect(mac);
+    if (typeof window !== 'undefined' && window.JarvisBT && typeof window.JarvisBT.connect === 'function') {
+      window.JarvisBT.connect(String(mac || ''));
       return true;
     }
   } catch {}
@@ -35,7 +57,7 @@ export function btConnect(mac) {
 
 export function btDisconnect() {
   try {
-    if (typeof window !== 'undefined' && window.JarvisBT?.disconnect) {
+    if (typeof window !== 'undefined' && window.JarvisBT && typeof window.JarvisBT.disconnect === 'function') {
       window.JarvisBT.disconnect();
       return true;
     }
@@ -47,8 +69,8 @@ export async function esp32Cmd(esp32Url, cmd) {
   // Prefer direct Bluetooth SPP when connected on Android (works 100% offline, no Wi-Fi needed!)
   try {
     const st = btGetStatus();
-    if (st.connected && window.JarvisBT?.send) {
-      const ok = window.JarvisBT.send(cmd);
+    if (st.connected && window.JarvisBT && typeof window.JarvisBT.send === 'function') {
+      const ok = window.JarvisBT.send(String(cmd || ''));
       if (ok) return { ok: true, transport: 'bluetooth' };
     }
   } catch {}
@@ -56,14 +78,14 @@ export async function esp32Cmd(esp32Url, cmd) {
   const base = normalizeBaseUrl(esp32Url);
   if (!base) return { ok: false, error: 'No ESP32 BT or Wi-Fi connection' };
   try {
-    const res = await fetch(`${base}/api/cmd`, {
+    const res = await fetchWithTimeout(`${base}/api/cmd`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cmd }),
-    });
+    }, 2500);
     return await res.json();
   } catch (err) {
-    return { ok: false, error: err.message };
+    return { ok: false, error: err?.message || 'Timeout' };
   }
 }
 
@@ -75,7 +97,7 @@ export async function esp32Status(esp32Url) {
   const base = normalizeBaseUrl(esp32Url);
   if (!base) return { connected: false };
   try {
-    const res = await fetch(`${base}/api/status`);
+    const res = await fetchWithTimeout(`${base}/api/status`, {}, 2500);
     if (!res.ok) return { connected: false };
     const data = await res.json();
     return { connected: true, transport: 'wifi', ...data };
@@ -86,9 +108,11 @@ export async function esp32Status(esp32Url) {
 
 export async function esp32SetBackend(esp32Url, backend, apiUrl, model, apiKey) {
   const bt = btGetStatus();
-  if (bt.connected && window.JarvisBT?.send) {
-    window.JarvisBT.send(`J:BACKEND ${backend}`);
-  }
+  try {
+    if (bt.connected && window.JarvisBT && typeof window.JarvisBT.send === 'function') {
+      window.JarvisBT.send(`J:BACKEND ${backend}`);
+    }
+  } catch {}
   const base = normalizeBaseUrl(esp32Url);
   if (!base) return { ok: bt.connected };
   try {
@@ -96,14 +120,14 @@ export async function esp32SetBackend(esp32Url, backend, apiUrl, model, apiKey) 
     if (apiUrl) payload.api_url = apiUrl;
     if (model) payload.model = model;
     if (apiKey) payload.api_key = apiKey;
-    const res = await fetch(`${base}/api/ai/config`, {
+    const res = await fetchWithTimeout(`${base}/api/ai/config`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
-    });
+    }, 2500);
     return await res.json();
   } catch (err) {
-    return { ok: bt.connected, error: err.message };
+    return { ok: bt.connected, error: err?.message || 'Timeout' };
   }
 }
 

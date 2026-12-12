@@ -112,10 +112,10 @@ export default function App() {
     setBtPaired(btListPaired());
     if (typeof window !== 'undefined') {
       window.__onJarvisBtStatus = (st) => {
-        setBtState(st || { available: true, connected: false });
-        if (st?.error) showToast(st.error);
-        else if (st?.connected) showToast(`BT Connected: ${st.name || st.mac}`);
-        else showToast('Bluetooth disconnected');
+        const safe = st && typeof st === 'object' ? st : { available: true, connected: false, name: '', mac: '' };
+        setBtState(safe);
+        if (safe.error) showToast(safe.error);
+        else if (safe.connected) showToast(`BT Connected: ${safe.name || safe.mac}`);
       };
     }
     let alive = true;
@@ -132,7 +132,7 @@ export default function App() {
   }, [esp32Url]);
 
   function showToast(msg) {
-    setToast(msg);
+    setToast(String(msg || ''));
     setTimeout(() => setToast(''), 2200);
   }
 
@@ -532,23 +532,50 @@ export default function App() {
               <Pressable
                 style={[styles.moodBtn, flashOn && { borderColor: COLORS.amber }]}
                 onPress={() => {
-                  const next = !flashOn;
-                  setFlashOn(next);
-                  const res = window.JarvisPhone?.setFlashlight?.(next) || 'Android APK only';
-                  showToast(res);
+                  try {
+                    const next = !flashOn;
+                    setFlashOn(next);
+                    const res =
+                      window.JarvisPhone && typeof window.JarvisPhone.setFlashlight === 'function'
+                        ? window.JarvisPhone.setFlashlight(next)
+                        : 'Android APK only';
+                    showToast(res);
+                  } catch (e) {
+                    showToast(e?.message || 'Flashlight error');
+                  }
                 }}
               >
                 <Text style={styles.moodText}>{flashOn ? 'Flashlight OFF' : 'Flashlight ON'}</Text>
               </Pressable>
               <Pressable
                 style={styles.moodBtn}
-                onPress={() => showToast(window.JarvisPhone?.mediaToggle?.() || 'Android APK only')}
+                onPress={() => {
+                  try {
+                    const res =
+                      window.JarvisPhone && typeof window.JarvisPhone.mediaToggle === 'function'
+                        ? window.JarvisPhone.mediaToggle()
+                        : 'Android APK only';
+                    showToast(res);
+                  } catch (e) {
+                    showToast(e?.message || 'Media error');
+                  }
+                }}
               >
                 <Text style={styles.moodText}>Media Play/Pause</Text>
               </Pressable>
               <Pressable
                 style={styles.moodBtn}
-                onPress={() => showToast(window.JarvisPhone?.getPhoneInfo?.() || 'Android APK only')}
+                onPress={() => {
+                  try {
+                    const res =
+                      window.JarvisPhone && typeof window.JarvisPhone.getPhoneInfo === 'function'
+                        ? window.JarvisPhone.getPhoneInfo()
+                        : 'Android APK only';
+                    showToast(res);
+                  } catch (e) {
+                    showToast(e?.message || 'Phone info error');
+                  }
+                }}
               >
                 <Text style={styles.moodText}>Phone Info</Text>
               </Pressable>
