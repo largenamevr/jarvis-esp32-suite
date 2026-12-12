@@ -412,7 +412,7 @@ async function ensureUsbSerial() {
         } else if (line.startsWith('J:DLAM run ')) {
           const actionId = line.slice(11).trim();
           runDlamAction({ actionId }).catch((e) => {
-            esp32Send(`J:DLAM_DONE ERR: ${String(e.message).slice(0, 60)}`).catch(() => {});
+            esp32SendCmd(`J:DLAM_DONE ERR: ${String(e.message).slice(0, 60)}`).catch(() => {});
           });
         } else if (line.startsWith('J:AI_ASK ')) {
           const prompt = line.slice(9).trim();
@@ -2291,11 +2291,11 @@ async function saveDlamWorkflows(workflows) {
 async function runDlamAction({ actionId = '', goal = '' }) {
   const sendStep = async (txt) => {
     const clean = String(txt || '').replace(/[\r\n]+/g, ' ').slice(0, 72);
-    await esp32Send(`J:DLAM_STEP ${clean}`).catch(() => {});
+    await esp32SendCmd(`J:DLAM_STEP ${clean}`).catch(() => {});
   };
   const sendDone = async (txt) => {
     const clean = String(txt || '').replace(/[\r\n]+/g, ' ').slice(0, 80);
-    await esp32Send(`J:DLAM_DONE ${clean}`).catch(() => {});
+    await esp32SendCmd(`J:DLAM_DONE ${clean}`).catch(() => {});
   };
 
   if (actionId === 'media_toggle') {
