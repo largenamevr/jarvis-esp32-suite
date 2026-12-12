@@ -176,7 +176,7 @@ export async function esp32FetchFb(esp32Url) {
   try {
     const ust = usbGetStatus();
     if (ust.connected && window.JarvisUSB && typeof window.JarvisUSB.send === 'function') {
-      window.JarvisUSB.send('J:FB');
+      window.JarvisUSB.send('J:FB64');
       if (typeof window.JarvisUSB.getLastFb === 'function') {
         const raw = String(window.JarvisUSB.getLastFb() || '');
         let fb = null;

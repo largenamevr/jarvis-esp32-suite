@@ -551,24 +551,31 @@ static void jarvis_handle_line_reply(char *line, jarvis_ctrl_t *ctrl, int64_t no
             free(line_out);
         }
     } else if (strcmp(cmd, "FB64") == 0) {
-        // Fixed 1368-char Base64 dump written directly into reply_buf (0 static DRAM, zero truncation!)
+        // Fixed 1368-char Base64 dump (fits inside 2048B UART TX buffer AND BT SPP, zero truncation!)
         static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        if (reply_buf && reply_len >= 1380) {
+        char *dst = (reply_buf && reply_len >= 1380) ? reply_buf : (char *)malloc(1400);
+        if (dst) {
             size_t pos = 0;
-            memcpy(reply_buf, "J:FB64 ", 7);
+            memcpy(dst, "J:FB64 ", 7);
             pos = 7;
             for (size_t i = 0; i < OLED_BUF_SIZE; i += 3) {
                 uint32_t a = s_fb[i];
                 uint32_t b = (i + 1 < OLED_BUF_SIZE) ? s_fb[i + 1] : 0;
                 uint32_t c = (i + 2 < OLED_BUF_SIZE) ? s_fb[i + 2] : 0;
                 uint32_t triple = (a << 16) | (b << 8) | c;
-                reply_buf[pos++] = B64[(triple >> 18) & 0x3F];
-                reply_buf[pos++] = B64[(triple >> 12) & 0x3F];
-                reply_buf[pos++] = (i + 1 < OLED_BUF_SIZE) ? B64[(triple >> 6) & 0x3F] : '=';
-                reply_buf[pos++] = (i + 2 < OLED_BUF_SIZE) ? B64[triple & 0x3F] : '=';
+                dst[pos++] = B64[(triple >> 18) & 0x3F];
+                dst[pos++] = B64[(triple >> 12) & 0x3F];
+                dst[pos++] = (i + 1 < OLED_BUF_SIZE) ? B64[(triple >> 6) & 0x3F] : '=';
+                dst[pos++] = (i + 2 < OLED_BUF_SIZE) ? B64[triple & 0x3F] : '=';
             }
-            reply_buf[pos++] = '\n';
-            reply_buf[pos] = '\0';
+            dst[pos++] = '\n';
+            dst[pos] = '\0';
+            if (dst != reply_buf) {
+#if JARVIS_SERIAL_ENABLE
+                uart_write_bytes(JARVIS_UART_PORT, dst, pos);
+#endif
+                free(dst);
+            }
         }
     } else if (strncmp(cmd, "MEM_RES ", 8) == 0) {
 #if WIFI_BRIDGE_ENABLE

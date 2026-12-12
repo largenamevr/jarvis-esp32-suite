@@ -47,7 +47,7 @@ export default function OledMirror({ esp32Url, accentColor = COLORS.orange }) {
           setHasFrame(true);
         }
       }
-      timer = setTimeout(tick, tr === 'usb' ? 95 : tr === 'bluetooth' ? 110 : tr === 'wifi' ? 120 : 900);
+      timer = setTimeout(tick, tr === 'usb' ? 155 : tr === 'bluetooth' ? 110 : tr === 'wifi' ? 120 : 900);
     };
 
     tick();
