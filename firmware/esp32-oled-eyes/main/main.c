@@ -767,6 +767,8 @@ static void nav_emit(const char *ev)
 
 static void nav_btn_init_one(nav_btn_t *b, gpio_num_t pin, int64_t now_ms)
 {
+    // Reset pin out of RTC/touch/analog mux into clean digital GPIO mode first!
+    gpio_reset_pin(pin);
     gpio_config_t cfg = {
         .pin_bit_mask = (1ULL << pin),
         .mode = GPIO_MODE_INPUT,
@@ -775,6 +777,7 @@ static void nav_btn_init_one(nav_btn_t *b, gpio_num_t pin, int64_t now_ms)
         .intr_type = GPIO_INTR_DISABLE,
     };
     ESP_ERROR_CHECK(gpio_config(&cfg));
+    vTaskDelay(pdMS_TO_TICKS(5));
     bool pressed = (gpio_get_level(pin) == 0);
     b->gpio = pin;
     b->raw = pressed;
@@ -782,6 +785,7 @@ static void nav_btn_init_one(nav_btn_t *b, gpio_num_t pin, int64_t now_ms)
     b->hold_fired = false;
     b->change_ms = now_ms;
     b->down_ms = now_ms;
+    ESP_LOGI(TAG, "Nav pin GPIO%d initial level=%d (%s)", (int)pin, pressed ? 0 : 1, pressed ? "LOW/SHORTED?" : "HIGH/OK");
 }
 
 static void nav_buttons_init(nav_buttons_t *nb, int64_t now_ms)
