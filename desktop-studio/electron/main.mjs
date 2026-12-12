@@ -51,8 +51,8 @@ async function createWindow() {
     height: 820,
     minWidth: 960,
     minHeight: 640,
-    title: 'JARVIS // ESP32 Studio',
-    backgroundColor: '#051214',
+    title: 'JARVIS R1 // Studio',
+    backgroundColor: '#080808',
     autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,

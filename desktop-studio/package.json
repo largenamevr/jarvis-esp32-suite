@@ -1,6 +1,6 @@
 {
   "name": "jarvis-esp32-studio",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "JARVIS ESP32 Studio — OLED Eyes, Local AI, Memory, and Sandboxed WASM VM",
   "homepage": "https://github.com/largenamevr/jarvis-esp32-suite",
   "author": "largenamevr <largenamevr@users.noreply.github.com>",

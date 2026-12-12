@@ -25,6 +25,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import JarvisOrb from './components/JarvisOrb.jsx';
+import RabbitBuddySvg from './components/RabbitBuddySvg.jsx';
 import OledMirror from './components/OledMirror.jsx';
 import GazePad from './components/GazePad.jsx';
 import VideoInput from './components/VideoInput.jsx';
@@ -907,10 +908,22 @@ export default function App() {
             </div>
 
             <div className="orb-stage">
-              <JarvisOrb state={eyeState} gazeX={gaze.dx} gazeY={gaze.dy} />
+              {r1Buddy === 'rabbit' ? (
+                <RabbitBuddySvg
+                  state={eyeState}
+                  gazeX={gaze.dx}
+                  gazeY={gaze.dy}
+                  onPet={() => {
+                    sendEspCmd('J:STATE happy');
+                    setLocalEyeState('happy');
+                  }}
+                />
+              ) : (
+                <JarvisOrb state={eyeState} gazeX={gaze.dx} gazeY={gaze.dy} />
+              )}
               <div className="orb-caption">
-                <span>MODE: {eyeState.toUpperCase()}</span>
-                <span>HEAP: {espStatus.heap_free ? `${Math.round(espStatus.heap_free / 1024)} KB` : '--'}</span>
+                <span>{r1Buddy === 'rabbit' ? 'R1 RABBIT' : 'COZMO'} • {eyeState.toUpperCase()}</span>
+                <span>AGENT: {backend.toUpperCase()}</span>
               </div>
             </div>
 
