@@ -72,6 +72,8 @@ export default function App() {
   const [r1Card, setR1Card] = useState(0);
   const [oledTextInput, setOledTextInput] = useState('');
   const [dlamGoal, setDlamGoal] = useState('');
+  const [dlamAgent, setDlamAgent] = useState('build');
+  const [dlamEngine, setDlamEngine] = useState({ engine: 'opencode', opencodeServerOnline: false });
   const [dlamBusy, setDlamBusy] = useState(false);
   const [dlamNote, setDlamNote] = useState('');
   const [dlamWorkflows, setDlamWorkflows] = useState([]);
@@ -155,6 +157,12 @@ export default function App() {
       .then((r) => r.json())
       .then((d) => {
         if (Array.isArray(d.workflows)) setDlamWorkflows(d.workflows);
+      })
+      .catch(() => {});
+    fetch('/api/dlam/status')
+      .then((r) => r.json())
+      .then((s) => {
+        if (s?.ok) setDlamEngine(s);
       })
       .catch(() => {});
   }, []);
@@ -1045,9 +1053,32 @@ export default function App() {
           <section className="card">
             <div className="card-head">
               <h2>
-                <Sparkles size={14} /> DLAM // Action Model
+                <Sparkles size={14} /> DLAM // OpenCode
               </h2>
-              <span>{dlamBusy ? 'RUNNING...' : 'READY'}</span>
+              <span>
+                {dlamBusy
+                  ? 'RUNNING...'
+                  : dlamEngine.opencodeServerOnline
+                    ? 'OPENCODE :4096'
+                    : dlamEngine.opencodeInstalled
+                      ? 'OPENCODE CLI'
+                      : 'READY'}
+              </span>
+            </div>
+
+            <div className="row" style={{ marginBottom: 6 }}>
+              <button
+                className={dlamAgent === 'build' ? 'active' : ''}
+                onClick={() => setDlamAgent('build')}
+              >
+                Agent: Build
+              </button>
+              <button
+                className={dlamAgent === 'plan' ? 'active' : ''}
+                onClick={() => setDlamAgent('plan')}
+              >
+                Agent: Plan
+              </button>
             </div>
 
             <div className="row" style={{ marginBottom: 6 }}>
@@ -1067,7 +1098,7 @@ export default function App() {
                       const r = await fetch('/api/dlam/run', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ goal: g }),
+                        body: JSON.stringify({ goal: g, agent: dlamAgent }),
                       }).then((x) => x.json());
                       setDlamNote(r.reply || r.error || 'Done');
                     } catch (err) {

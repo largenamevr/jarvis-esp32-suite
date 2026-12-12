@@ -2123,7 +2123,19 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
-    // ---------- DLAM (Device Large Action Model) & Teach Mode API ----------
+    // ---------- DLAM (OpenCode-Powered Device Large Action Model) & Teach Mode API ----------
+    if (req.method === 'GET' && url.pathname === '/api/dlam/status') {
+      const bin = findOpenCodeBin();
+      const online = await isOpenCodeServerOnline();
+      return sendJson(res, 200, {
+        ok: true,
+        engine: bin ? 'opencode' : 'jarvis-fallback',
+        opencodeInstalled: Boolean(bin),
+        opencodeServerOnline: online,
+        opencodeUrl: OPENCODE_URL,
+      });
+    }
+
     if (req.method === 'GET' && url.pathname === '/api/dlam/workflows') {
       const workflows = await loadDlamWorkflows();
       return sendJson(res, 200, { ok: true, workflows });
@@ -2160,6 +2172,7 @@ const server = http.createServer(async (req, res) => {
       const resDlam = await runDlamAction({
         actionId: body.actionId || '',
         goal: body.goal || '',
+        agent: body.agent || 'build',
       });
       return sendJson(res, 200, resDlam);
     }
@@ -2447,6 +2460,109 @@ async function startHeadlessWakewordLoop() {
 
 // Prevent USB serial disconnect (SIGHUP) from killing the background daemon
 const DLAM_WORKFLOWS_PATH = path.join(os.homedir(), 'Jarvis', 'ESP32-Memory', 'dlam_workflows.json');
+const OPENCODE_URL = process.env.OPENCODE_URL || 'http://127.0.0.1:4096';
+
+function findOpenCodeBin() {
+  const candidates = [
+    path.join(os.homedir(), '.opencode', 'bin', 'opencode'),
+    path.join(os.homedir(), '.local', 'bin', 'opencode'),
+    '/usr/local/bin/opencode',
+    '/usr/bin/opencode',
+  ];
+  for (const p of candidates) {
+    if (existsSync(p)) return p;
+  }
+  return null;
+}
+
+async function isOpenCodeServerOnline() {
+  try {
+    const r = await fetch(`${OPENCODE_URL}/global/health`, { signal: AbortSignal.timeout(1000) });
+    if (r.ok) return true;
+    const r2 = await fetch(`${OPENCODE_URL}/config`, { signal: AbortSignal.timeout(1000) });
+    return r2.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function runWithOpenCode(goal, agent, sendStep) {
+  const bin = findOpenCodeBin();
+  if (!bin) return null;
+  const serverUp = await isOpenCodeServerOnline();
+  const args = ['run', '--format', 'json'];
+  if (serverUp) args.push('--attach', OPENCODE_URL);
+  if (agent === 'plan' || agent === 'build') args.push('--agent', agent);
+  args.push(goal);
+
+  const steps = [];
+  if (serverUp) steps.push(`Attached to OpenCode server (${OPENCODE_URL})`);
+  else steps.push('Running OpenCode CLI (standalone)');
+
+  return await new Promise((resolve) => {
+    const child = spawn(bin, args, {
+      cwd: os.homedir(),
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: {
+        ...process.env,
+        GOOGLE_GENERATIVE_AI_API_KEY: process.env.GOOGLE_GENERATIVE_AI_API_KEY || config.apiKey || '',
+        GEMINI_API_KEY: process.env.GEMINI_API_KEY || config.apiKey || '',
+      },
+    });
+    let textOut = '';
+    let rawFallback = '';
+    let lineBuf = '';
+    const timer = setTimeout(() => {
+      try { child.kill('SIGTERM'); } catch {}
+    }, 90000);
+
+    child.stdout.on('data', (chunk) => {
+      const s = chunk.toString('utf8');
+      rawFallback += s;
+      lineBuf += s;
+      const lines = lineBuf.split('\n');
+      lineBuf = lines.pop() || '';
+      for (const ln of lines) {
+        const trimmed = ln.trim();
+        if (!trimmed) continue;
+        try {
+          const ev = JSON.parse(trimmed);
+          // Stream OpenCode tool calls & text parts live to the ESP32 OLED!
+          const part = ev?.part || ev;
+          if (part?.type === 'tool' || ev?.type === 'tool_use') {
+            const tname = part?.tool || part?.name || 'action';
+            const stepMsg = `OPENCODE: ${String(tname).toUpperCase()}`;
+            steps.push(stepMsg);
+            sendStep(stepMsg).catch(() => {});
+          } else if (part?.type === 'text' && typeof part?.text === 'string') {
+            textOut += part.text;
+          } else if (typeof ev?.text === 'string') {
+            textOut += ev.text;
+          }
+        } catch {
+          // Non-JSON plain output line
+        }
+      }
+    });
+
+    let errOut = '';
+    child.stderr.on('data', (c) => { errOut += c.toString('utf8'); });
+    child.on('error', () => {
+      clearTimeout(timer);
+      resolve(null);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const reply = (textOut || rawFallback || errOut).trim();
+      if (code === 0 && reply) {
+        resolve({ ok: true, engine: 'opencode', steps, reply });
+      } else {
+        console.warn('[dlam-opencode] exit', code, errOut.slice(0, 200));
+        resolve(null);
+      }
+    });
+  });
+}
 
 async function loadDlamWorkflows() {
   try {
@@ -2463,7 +2579,7 @@ async function saveDlamWorkflows(workflows) {
   await fs.writeFile(DLAM_WORKFLOWS_PATH, JSON.stringify(workflows, null, 2), 'utf8');
 }
 
-async function runDlamAction({ actionId = '', goal = '' }) {
+async function runDlamAction({ actionId = '', goal = '', agent = 'build' }) {
   const sendStep = async (txt) => {
     const clean = String(txt || '').replace(/[\r\n]+/g, ' ').slice(0, 72);
     await esp32SendCmd(`J:DLAM_STEP ${clean}`).catch(() => {});
@@ -2533,8 +2649,20 @@ async function runDlamAction({ actionId = '', goal = '' }) {
     return { ok: false, error: 'No DLAM goal or action provided.' };
   }
 
-  await sendStep(`1/2 PLANNING: ${effectiveGoal.slice(0, 28)}`);
-  steps.push(`Planning LAM goal: ${effectiveGoal}`);
+  await sendStep(`1/2 OPENCODE: ${effectiveGoal.slice(0, 24)}`);
+  steps.push(`Goal: ${effectiveGoal}`);
+
+  // Primary DLAM engine: anomalyco/opencode (with live tool-step streaming to OLED!)
+  const oc = await runWithOpenCode(effectiveGoal, agent, sendStep);
+  if (oc && oc.ok) {
+    const cleanReply = oc.reply.replace(/\s+/g, ' ').trim();
+    steps.push(...oc.steps);
+    await sendDone(cleanReply);
+    if (config.ttsEnabled) streamTtsToEsp32Headphones(cleanReply.slice(0, 260)).catch(() => {});
+    return { ok: true, engine: 'opencode', actionId: actionId || 'opencode_lam', steps, reply: cleanReply };
+  }
+
+  // Fallback to built-in Jarvis Studio LAM if OpenCode isn't configured/available
   const lamPrompt =
     `[DLAM EXECUTION MODE] Execute this real-world action goal on the user's computer using your tools (pc_open_url, pc_run_shell, pc_type_text, pc_press_key, pc_get_stats, esp32_set_eyes, memory_save, etc.), then confirm in 1 short sentence: ${effectiveGoal}`;
   await sendStep('2/2 EXECUTING TOOLS...');
@@ -2542,7 +2670,8 @@ async function runDlamAction({ actionId = '', goal = '' }) {
   const reply = res?.reply || 'Action completed.';
   steps.push(`Result: ${reply}`);
   await sendDone(reply);
-  return { ok: true, actionId: actionId || 'lam_goal', steps, reply };
+  if (config.ttsEnabled) streamTtsToEsp32Headphones(reply.slice(0, 260)).catch(() => {});
+  return { ok: true, engine: 'jarvis-fallback', actionId: actionId || 'lam_goal', steps, reply };
 }
 process.on('SIGHUP', () => {
   usbConnected = false;
