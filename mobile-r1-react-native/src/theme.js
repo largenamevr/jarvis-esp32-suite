@@ -1,8 +1,8 @@
 export const COLORS = {
-  bg: '#0B0C10',
-  surface: '#141720',
-  surfaceAlt: '#1C202D',
-  border: '#2A3042',
+  bg: '#000000',
+  surface: '#0E0E12',
+  surfaceAlt: '#17171E',
+  border: '#24242E',
   orange: '#FF4D00',
   orangeGlow: 'rgba(255, 77, 0, 0.22)',
   cyan: '#00D4FF',
@@ -10,8 +10,8 @@ export const COLORS = {
   green: '#00E599',
   purple: '#A855F7',
   red: '#FF3B5C',
-  text: '#F8FAFC',
-  muted: '#94A3B8',
+  text: '#FFFFFF',
+  muted: '#8E8E9E',
 };
 
 export const AGENTS = [

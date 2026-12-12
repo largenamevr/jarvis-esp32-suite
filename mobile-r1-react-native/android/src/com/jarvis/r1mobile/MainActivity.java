@@ -48,8 +48,8 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Window w = getWindow();
-        w.setStatusBarColor(Color.parseColor("#0B0C10"));
-        w.setNavigationBarColor(Color.parseColor("#0B0C10"));
+        w.setStatusBarColor(Color.parseColor("#000000"));
+        w.setNavigationBarColor(Color.parseColor("#000000"));
 
         try {
             if (Build.VERSION.SDK_INT >= 31) {
@@ -63,7 +63,7 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {}
 
         webView = new WebView(this);
-        webView.setBackgroundColor(Color.parseColor("#0B0C10"));
+        webView.setBackgroundColor(Color.parseColor("#000000"));
 
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);

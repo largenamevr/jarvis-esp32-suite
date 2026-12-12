@@ -633,23 +633,31 @@ export default function App() {
         )}
       </KeyboardAvoidingView>
 
-      {/* Tactile Rabbit R1 Hardware-Style Bottom Navigation Bar */}
-      <View style={styles.dock}>
-        <Pressable style={styles.dockBtn} onPress={prevCard}>
-          <Text style={styles.dockBtnText}>◀ LEFT</Text>
-        </Pressable>
-        <Pressable
-          style={styles.pttBtn}
-          onPress={() => {
-            if (card !== 1) setCard(1);
-            else handlePet();
-          }}
-        >
-          <Text style={styles.pttText}>◉ R1</Text>
-        </Pressable>
-        <Pressable style={styles.dockBtn} onPress={nextCard}>
-          <Text style={styles.dockBtnText}>RIGHT ▶</Text>
-        </Pressable>
+      {/* Floating Rounded Pill Bottom Navigation Dock */}
+      <View style={styles.dockWrap}>
+        <View style={styles.dock}>
+          <Pressable
+            style={({ pressed }) => [styles.dockBtn, pressed && styles.pressed]}
+            onPress={prevCard}
+          >
+            <Text style={styles.dockBtnText}>◀ LEFT</Text>
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.pttBtn, pressed && styles.pressed]}
+            onPress={() => {
+              if (card !== 1) setCard(1);
+              else handlePet();
+            }}
+          >
+            <Text style={styles.pttText}>◉ R1</Text>
+          </Pressable>
+          <Pressable
+            style={({ pressed }) => [styles.dockBtn, pressed && styles.pressed]}
+            onPress={nextCard}
+          >
+            <Text style={styles.dockBtnText}>RIGHT ▶</Text>
+          </Pressable>
+        </View>
       </View>
     </SafeAreaView>
   );
@@ -704,41 +712,42 @@ const styles = StyleSheet.create({
   toast: {
     alignSelf: 'center',
     backgroundColor: COLORS.surfaceAlt,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 20,
-    marginTop: 8,
+    borderWidth: 1.5,
+    paddingHorizontal: 18,
+    paddingVertical: 8,
+    borderRadius: 999,
+    marginTop: 10,
   },
   toastText: {
     color: COLORS.text,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: '800',
+    letterSpacing: 0.4,
   },
   cardPad: {
-    padding: 14,
-    paddingBottom: 24,
+    padding: 16,
+    paddingBottom: 28,
   },
   heroCard: {
     backgroundColor: COLORS.surface,
-    borderRadius: 20,
-    borderWidth: 2,
-    padding: 14,
-    marginBottom: 14,
+    borderRadius: 34,
+    borderWidth: 1.5,
+    padding: 18,
+    marginBottom: 16,
   },
   badgeRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 4,
+    marginBottom: 8,
   },
   agentPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
   },
   agentPillText: {
-    color: '#0B0C10',
+    color: '#000000',
     fontSize: 11,
     fontWeight: '900',
     letterSpacing: 1,
@@ -746,41 +755,45 @@ const styles = StyleSheet.create({
   buddySwitch: {
     flexDirection: 'row',
     gap: 6,
-  },
-  miniBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 10,
-    backgroundColor: COLORS.surfaceAlt,
+    backgroundColor: '#000000',
+    padding: 4,
+    borderRadius: 999,
     borderWidth: 1,
     borderColor: COLORS.border,
   },
+  miniBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: 'transparent',
+  },
   miniBtnActive: {
-    borderColor: COLORS.orange,
-    backgroundColor: COLORS.orangeGlow,
+    backgroundColor: COLORS.orange,
   },
   miniBtnText: {
     color: COLORS.text,
     fontSize: 10,
-    fontWeight: '800',
+    fontWeight: '900',
+    letterSpacing: 0.6,
   },
   sectionLabel: {
     color: COLORS.muted,
     fontSize: 11,
     fontWeight: '800',
-    letterSpacing: 1.4,
-    marginBottom: 8,
+    letterSpacing: 1.5,
+    marginBottom: 10,
+    marginLeft: 6,
   },
   moodGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 12,
+    gap: 9,
+    marginBottom: 14,
   },
   moodBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 999,
     backgroundColor: COLORS.surface,
     borderWidth: 1.5,
     borderColor: COLORS.border,
@@ -792,13 +805,13 @@ const styles = StyleSheet.create({
   },
   rowGap: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 10,
   },
   actionBtn: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 12,
-    borderRadius: 14,
+    paddingVertical: 14,
+    borderRadius: 999,
     backgroundColor: COLORS.surface,
     borderWidth: 1.5,
     borderColor: COLORS.border,
@@ -813,7 +826,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 8,
+    backgroundColor: COLORS.surface,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
   },
   badgeText: {
     fontSize: 11,
@@ -821,19 +840,24 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
   },
   bubble: {
-    padding: 12,
-    borderRadius: 14,
-    marginBottom: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 24,
+    marginBottom: 10,
     maxWidth: '88%',
   },
   userBubble: {
     alignSelf: 'flex-end',
     backgroundColor: COLORS.orange,
+    borderBottomRightRadius: 8,
   },
   botBubble: {
     alignSelf: 'flex-start',
     backgroundColor: COLORS.surface,
-    borderLeftWidth: 3,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderLeftWidth: 3.5,
+    borderBottomLeftRadius: 8,
   },
   bubbleText: {
     color: COLORS.text,
@@ -850,42 +874,44 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surface,
     borderWidth: 1.5,
     borderColor: COLORS.border,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    borderRadius: 999,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
     color: COLORS.text,
     fontSize: 14,
   },
   sendBtn: {
     backgroundColor: COLORS.orange,
-    borderRadius: 14,
-    paddingHorizontal: 18,
+    borderRadius: 999,
+    paddingHorizontal: 22,
     justifyContent: 'center',
   },
   sendBtnText: {
-    color: '#0B0C10',
+    color: '#000000',
     fontWeight: '900',
     fontSize: 13,
+    letterSpacing: 0.6,
   },
   agentCard: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: COLORS.surface,
-    borderRadius: 16,
+    borderRadius: 26,
     borderWidth: 1.5,
-    padding: 12,
+    padding: 15,
     marginBottom: 10,
-    gap: 12,
+    gap: 14,
   },
   colorStripe: {
-    width: 6,
-    height: 36,
-    borderRadius: 4,
+    width: 12,
+    height: 12,
+    borderRadius: 999,
   },
   agentTitle: {
     color: COLORS.text,
     fontSize: 15,
     fontWeight: '900',
+    letterSpacing: 0.4,
   },
   agentSub: {
     color: COLORS.muted,
@@ -893,36 +919,38 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   activeTag: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: 999,
   },
   activeTagText: {
-    color: '#0B0C10',
+    color: '#000000',
     fontSize: 10,
     fontWeight: '900',
+    letterSpacing: 0.8,
   },
   formCard: {
     backgroundColor: COLORS.surface,
-    borderRadius: 16,
+    borderRadius: 28,
     borderWidth: 1.5,
     borderColor: COLORS.border,
-    padding: 14,
+    padding: 16,
   },
   fieldLabel: {
     color: COLORS.muted,
     fontSize: 11,
     fontWeight: '800',
-    marginBottom: 4,
-    marginTop: 8,
+    marginBottom: 6,
+    marginTop: 10,
+    marginLeft: 6,
   },
   fieldInput: {
     backgroundColor: COLORS.bg,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderColor: COLORS.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
     color: COLORS.text,
     fontSize: 13,
   },
@@ -930,17 +958,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 10,
+    marginTop: 12,
+    paddingHorizontal: 4,
   },
   saveBtn: {
     backgroundColor: COLORS.orange,
-    borderRadius: 12,
-    paddingVertical: 12,
+    borderRadius: 999,
+    paddingVertical: 14,
     alignItems: 'center',
-    marginTop: 14,
+    marginTop: 16,
   },
   saveBtnText: {
-    color: '#0B0C10',
+    color: '#000000',
     fontWeight: '900',
     letterSpacing: 1,
   },
@@ -950,40 +979,49 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginBottom: 6,
   },
+  dockWrap: {
+    paddingHorizontal: 14,
+    paddingBottom: 12,
+    paddingTop: 6,
+    backgroundColor: COLORS.bg,
+  },
   dock: {
     flexDirection: 'row',
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-    backgroundColor: '#11131A',
+    gap: 8,
+    padding: 7,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.surface,
   },
   dockBtn: {
     flex: 1,
     backgroundColor: COLORS.surfaceAlt,
-    borderRadius: 14,
-    paddingVertical: 12,
+    borderRadius: 999,
+    paddingVertical: 13,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.border,
   },
   dockBtnText: {
     color: COLORS.text,
     fontWeight: '800',
     fontSize: 12,
+    letterSpacing: 0.6,
   },
   pttBtn: {
-    width: 96,
+    width: 102,
     backgroundColor: COLORS.orange,
-    borderRadius: 16,
-    paddingVertical: 12,
+    borderRadius: 999,
+    paddingVertical: 13,
     alignItems: 'center',
   },
   pttText: {
-    color: '#0B0C10',
+    color: '#000000',
     fontWeight: '900',
     fontSize: 14,
     letterSpacing: 1,
+  },
+  pressed: {
+    opacity: 0.78,
+    transform: [{ scale: 0.96 }],
   },
 });
