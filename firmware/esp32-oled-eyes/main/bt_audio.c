@@ -40,6 +40,8 @@ static volatile bool s_pcm_eof = false;
 static float s_resample_acc = 0.0f;
 static int16_t s_prev_sample = 0;
 static int16_t s_curr_sample = 0;
+static uint8_t s_odd_byte = 0;
+static bool s_has_odd_byte = false;
 
 static void bda_to_str(const uint8_t bda[6], char out[18])
 {
@@ -453,6 +455,7 @@ void bt_audio_pcm_start(void)
     s_resample_acc = 0.0f;
     s_prev_sample = 0;
     s_curr_sample = 0;
+    s_has_odd_byte = false;
 }
 
 void bt_audio_pcm_finish(void)
@@ -460,29 +463,41 @@ void bt_audio_pcm_finish(void)
     s_pcm_eof = true;
 }
 
+static void pcm_push_one(int16_t sample)
+{
+    while (s_st.connected && (s_pcm_head - s_pcm_tail) >= PCM_RING_SAMPLES - 64) {
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    if (!s_st.connected) return;
+    s_pcm_ring[s_pcm_head % PCM_RING_SAMPLES] = sample;
+    s_pcm_head++;
+}
+
 size_t bt_audio_write_pcm16k(const uint8_t *data, size_t len)
 {
-    if (!s_st.connected || !data || len < 2) return 0;
-    size_t samples = len / 2;
-    const int16_t *src = (const int16_t *)data;
-    size_t written = 0;
-    while (written < samples) {
-        if (!s_st.connected) break;
-        uint32_t used = s_pcm_head - s_pcm_tail;
-        if (used >= PCM_RING_SAMPLES - 64) {
-            vTaskDelay(pdMS_TO_TICKS(10));
-            continue;
-        }
-        uint32_t free_slots = (PCM_RING_SAMPLES - 1) - used;
-        size_t chunk = samples - written;
-        if (chunk > free_slots) chunk = free_slots;
-        for (size_t i = 0; i < chunk; i++) {
-            s_pcm_ring[s_pcm_head % PCM_RING_SAMPLES] = src[written + i];
-            s_pcm_head++;
-        }
-        written += chunk;
+    if (!s_st.connected || !data || len == 0) return 0;
+    size_t pos = 0;
+
+    // Preserve 16-bit S16LE sample alignment across odd-sized TCP recv() chunks!
+    if (s_has_odd_byte) {
+        int16_t sample = (int16_t)((uint16_t)s_odd_byte | ((uint16_t)data[0] << 8));
+        pcm_push_one(sample);
+        s_has_odd_byte = false;
+        pos = 1;
     }
-    return written * 2;
+
+    while (pos + 1 < len && s_st.connected) {
+        int16_t sample = (int16_t)((uint16_t)data[pos] | ((uint16_t)data[pos + 1] << 8));
+        pcm_push_one(sample);
+        pos += 2;
+    }
+
+    if (pos < len) {
+        s_odd_byte = data[pos];
+        s_has_odd_byte = true;
+        pos++;
+    }
+    return pos;
 }
 
 void bt_audio_get_status(bt_audio_status_t *out)
