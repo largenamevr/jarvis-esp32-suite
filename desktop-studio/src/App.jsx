@@ -71,6 +71,12 @@ export default function App() {
   const [r1Buddy, setR1Buddy] = useState('rabbit');
   const [r1Card, setR1Card] = useState(0);
   const [oledTextInput, setOledTextInput] = useState('');
+  const [dlamGoal, setDlamGoal] = useState('');
+  const [dlamBusy, setDlamBusy] = useState(false);
+  const [dlamNote, setDlamNote] = useState('');
+  const [dlamWorkflows, setDlamWorkflows] = useState([]);
+  const [teachName, setTeachName] = useState('');
+  const [teachInstructions, setTeachInstructions] = useState('');
   const [computerControl, setComputerControl] = useState(true);
   const [ttsEnabled, setTtsEnabled] = useState(true);
   const [hasFishApiKey, setHasFishApiKey] = useState(false);
@@ -143,6 +149,12 @@ export default function App() {
       .then((m) => {
         if (typeof m.volume === 'number') setMicVolume(m.volume);
         if (typeof m.muted === 'boolean') setMicMuted(m.muted);
+      })
+      .catch(() => {});
+    fetch('/api/dlam/workflows')
+      .then((r) => r.json())
+      .then((d) => {
+        if (Array.isArray(d.workflows)) setDlamWorkflows(d.workflows);
       })
       .catch(() => {});
   }, []);
@@ -963,8 +975,9 @@ export default function App() {
               {[
                 { id: 0, label: 'R1 Home' },
                 { id: 1, label: 'Voice AI' },
-                { id: 2, label: 'Agents' },
-                { id: 3, label: 'System' },
+                { id: 2, label: 'DLAM' },
+                { id: 3, label: 'Agents' },
+                { id: 4, label: 'System' },
               ].map((c) => (
                 <button
                   key={c.id}
@@ -1027,6 +1040,184 @@ export default function App() {
                 Send
               </button>
             </div>
+          </section>
+
+          <section className="card">
+            <div className="card-head">
+              <h2>
+                <Sparkles size={14} /> DLAM // Action Model
+              </h2>
+              <span>{dlamBusy ? 'RUNNING...' : 'READY'}</span>
+            </div>
+
+            <div className="row" style={{ marginBottom: 6 }}>
+              <input
+                className="top-input"
+                style={{ flex: 1 }}
+                value={dlamGoal}
+                onChange={(e) => setDlamGoal(e.target.value)}
+                placeholder="LAM goal (e.g. open spotify & check RAM)..."
+                onKeyDown={async (e) => {
+                  if (e.key === 'Enter' && dlamGoal.trim() && !dlamBusy) {
+                    const g = dlamGoal.trim();
+                    setDlamGoal('');
+                    setDlamBusy(true);
+                    setDlamNote('Running LAM...');
+                    try {
+                      const r = await fetch('/api/dlam/run', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ goal: g }),
+                      }).then((x) => x.json());
+                      setDlamNote(r.reply || r.error || 'Done');
+                    } catch (err) {
+                      setDlamNote(`Error: ${err.message}`);
+                    } finally {
+                      setDlamBusy(false);
+                    }
+                  }
+                }}
+              />
+              <button
+                className="primary"
+                disabled={dlamBusy}
+                onClick={async () => {
+                  if (!dlamGoal.trim() || dlamBusy) return;
+                  const g = dlamGoal.trim();
+                  setDlamGoal('');
+                  setDlamBusy(true);
+                  setDlamNote('Running LAM...');
+                  try {
+                    const r = await fetch('/api/dlam/run', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ goal: g }),
+                    }).then((x) => x.json());
+                    setDlamNote(r.reply || r.error || 'Done');
+                  } catch (err) {
+                    setDlamNote(`Error: ${err.message}`);
+                  } finally {
+                    setDlamBusy(false);
+                  }
+                }}
+              >
+                Run
+              </button>
+            </div>
+
+            <div className="mode-grid" style={{ marginBottom: 6 }}>
+              {[
+                { id: 'media_toggle', label: 'Media Play/Pause' },
+                { id: 'open_youtube', label: 'Open YouTube' },
+                { id: 'screen_summary', label: 'PC Summary' },
+                { id: 'run_taught', label: 'Run Taught' },
+              ].map((a) => (
+                <button
+                  key={a.id}
+                  disabled={dlamBusy}
+                  onClick={async () => {
+                    setDlamBusy(true);
+                    setDlamNote(`Running ${a.label}...`);
+                    try {
+                      const r = await fetch('/api/dlam/run', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ actionId: a.id }),
+                      }).then((x) => x.json());
+                      setDlamNote(r.reply || r.error || 'Done');
+                    } catch (err) {
+                      setDlamNote(`Error: ${err.message}`);
+                    } finally {
+                      setDlamBusy(false);
+                    }
+                  }}
+                >
+                  {a.label}
+                </button>
+              ))}
+            </div>
+
+            {dlamNote && (
+              <div style={{ fontSize: '0.72rem', color: 'var(--warn)', marginBottom: 6 }}>
+                {dlamNote}
+              </div>
+            )}
+
+            <div style={{ fontSize: '0.7rem', color: 'var(--ink-3)', marginBottom: 4 }}>
+              TEACH MODE (SAVE REPLAYABLE WORKFLOW FOR ESP32):
+            </div>
+            <div className="row" style={{ marginBottom: 4 }}>
+              <input
+                className="top-input"
+                style={{ width: 110 }}
+                value={teachName}
+                onChange={(e) => setTeachName(e.target.value)}
+                placeholder="Name"
+              />
+              <input
+                className="top-input"
+                style={{ flex: 1 }}
+                value={teachInstructions}
+                onChange={(e) => setTeachInstructions(e.target.value)}
+                placeholder="Steps (e.g. open github & wink)"
+              />
+              <button
+                onClick={async () => {
+                  if (!teachName.trim() || !teachInstructions.trim()) return;
+                  const r = await fetch('/api/dlam/workflows', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ name: teachName.trim(), instructions: teachInstructions.trim() }),
+                  }).then((x) => x.json());
+                  if (Array.isArray(r.workflows)) setDlamWorkflows(r.workflows);
+                  setTeachName('');
+                  setTeachInstructions('');
+                  setDlamNote(`Taught workflow "${r.workflow?.name}"!`);
+                }}
+              >
+                Teach
+              </button>
+            </div>
+            {dlamWorkflows.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginTop: 4 }}>
+                {dlamWorkflows.slice(0, 4).map((wf) => (
+                  <div key={wf.id} className="row" style={{ justifyContent: 'space-between', fontSize: '0.72rem' }}>
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      ▸ {wf.name}
+                    </span>
+                    <div className="row">
+                      <button
+                        disabled={dlamBusy}
+                        onClick={async () => {
+                          setDlamBusy(true);
+                          setDlamNote(`Running ${wf.name}...`);
+                          try {
+                            const r = await fetch('/api/dlam/run', {
+                              method: 'POST',
+                              headers: { 'Content-Type': 'application/json' },
+                              body: JSON.stringify({ actionId: wf.id }),
+                            }).then((x) => x.json());
+                            setDlamNote(r.reply || r.error || 'Done');
+                          } finally {
+                            setDlamBusy(false);
+                          }
+                        }}
+                      >
+                        Run
+                      </button>
+                      <button
+                        onClick={async () => {
+                          const r = await fetch(`/api/dlam/workflows/${encodeURIComponent(wf.id)}`, { method: 'DELETE' }).then((x) => x.json());
+                          if (Array.isArray(r.workflows)) setDlamWorkflows(r.workflows);
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </section>
 
           <section className="card">

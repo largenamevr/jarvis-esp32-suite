@@ -232,6 +232,10 @@ static r1_buddy_t s_buddy = R1_BUDDY_RABBIT;
 static r1_action_cb_t s_action_cb = NULL;
 static int64_t s_reply_set_ms = 0;
 static int s_backend_cycle = 0;
+static int s_dlam_idx = 0;
+static bool s_dlam_running = false;
+static int64_t s_dlam_done_until_ms = 0;
+static char s_dlam_status[96] = "";
 
 static char s_last_reply[512] = "PRESS PTT TO TALK TO GEMINI, OPENCLAW, OR HERMES. HOLD D4 TO FLIP CARDS.";
 
@@ -279,8 +283,45 @@ void r1_os_set_reply(const char *text)
     s_reply_set_ms = esp_timer_get_time() / 1000;
 }
 
+void r1_os_dlam_next_item(void)
+{
+    s_dlam_idx = (s_dlam_idx + 1) % 5;
+}
+
+void r1_os_dlam_set_status(const char *status, bool active, int64_t now_ms)
+{
+    s_dlam_running = active;
+    if (status && status[0]) {
+        size_t j = 0;
+        for (size_t i = 0; status[i] && j + 1 < sizeof(s_dlam_status); i++) {
+            char c = status[i];
+            if (c == '\r' || c == '\n' || c == '\t') c = ' ';
+            if (c >= 32 && c <= 126) s_dlam_status[j++] = c;
+        }
+        s_dlam_status[j] = '\0';
+    }
+    if (!active) {
+        s_dlam_done_until_ms = now_ms + 4000;
+    } else {
+        s_dlam_done_until_ms = 0;
+        s_card = R1_CARD_DLAM;
+    }
+}
+
 bool r1_os_on_button_press(int64_t now_ms)
 {
+    if (s_card == R1_CARD_DLAM) {
+        static const char *dlam_ids[5] = {
+            "media_toggle",
+            "open_youtube",
+            "screen_summary",
+            "run_taught",
+            "voice_lam",
+        };
+        r1_os_dlam_set_status("LAUNCHING DLAM...", true, now_ms);
+        if (s_action_cb) s_action_cb("dlam", dlam_ids[s_dlam_idx]);
+        return true;
+    }
     if (s_card == R1_CARD_AGENTS) {
         // Cycles: GEMINI -> ANTIGRAVITY -> OPENCLAW -> HERMES -> LOCAL
         static const char *bnames[5] = {"gemini", "antigravity", "openclaw", "hermes", "local"};
@@ -522,7 +563,56 @@ static void draw_voice_ai_card(uint8_t *fb, int64_t now_ms, const r1_frame_ctx_t
     draw_text(fb, 2, 57, "L/R:CARD  PTT:TALK", true);
 }
 
-// ---------- Card 3: AGENTS HUB (Gemini / Antigravity / OpenClaw / Hermes / Local) ----------
+// ---------- Card 3: DLAM (Device Large Action Model) ----------
+static void draw_dlam_card(uint8_t *fb, int64_t now_ms)
+{
+    if (s_dlam_running || (s_dlam_done_until_ms > 0 && now_ms < s_dlam_done_until_ms)) {
+        draw_text(fb, 4, 4, s_dlam_running ? "DLAM // RUNNING" : "DLAM // DONE", true);
+        // Animated sliding progress bar while executing
+        draw_rect(fb, 4, 16, 120, 7, true);
+        if (s_dlam_running) {
+            int pos = (int)((now_ms / 22) % 88);
+            fill_rect(fb, 6 + pos, 18, 28, 3, true);
+        } else {
+            fill_rect(fb, 6, 18, 116, 3, true);
+        }
+        // Wrap live step status onto 3 crisp lines
+        const char *p = s_dlam_status[0] ? s_dlam_status : "EXECUTING ACTION...";
+        for (int row = 0; row < 3 && *p; row++) {
+            char line[22];
+            int len = 0;
+            while (p[len] && len < 20) len++;
+            memcpy(line, p, (size_t)len);
+            line[len] = '\0';
+            draw_text(fb, 4, 28 + row * 10, line, true);
+            p += len;
+            while (*p == ' ') p++;
+        }
+        return;
+    }
+
+    static const char *labels[5] = {
+        "MEDIA PLAY/PAUSE",
+        "OPEN YOUTUBE",
+        "SCREEN SUMMARY",
+        "RUN TAUGHT MACRO",
+        "VOICE LAM GOAL",
+    };
+
+    for (int i = 0; i < 5; i++) {
+        int y = 3 + i * 10;
+        if (i == s_dlam_idx) {
+            fill_round_rect(fb, 2, y - 1, 124, 9, 2, true);
+            draw_text(fb, 6, y, ">", false);
+            draw_text(fb, 14, y, labels[i], false);
+        } else {
+            draw_text(fb, 14, y, labels[i], true);
+        }
+    }
+    draw_text(fb, 2, 56, "D4:NEXT  HOLD R:RUN", true);
+}
+
+// ---------- Card 4: AGENTS HUB (Gemini / Antigravity / OpenClaw / Hermes / Local) ----------
 static void draw_agents_card(uint8_t *fb, const r1_frame_ctx_t *ctx)
 {
     const char *b = ctx->backend_name ? ctx->backend_name : "gemini";
@@ -588,6 +678,10 @@ bool r1_os_render(uint8_t *fb, int64_t now_ms, const r1_frame_ctx_t *ctx)
 
         case R1_CARD_VOICE_AI:
             draw_voice_ai_card(fb, now_ms, ctx);
+            return true;
+
+        case R1_CARD_DLAM:
+            draw_dlam_card(fb, now_ms);
             return true;
 
         case R1_CARD_AGENTS:

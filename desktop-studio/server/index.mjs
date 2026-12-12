@@ -409,6 +409,11 @@ async function ensureUsbSerial() {
           }).catch((e) => {
             usbFd?.write(`J:MEM_RES Error: ${String(e.message).replace(/[\r\n]+/g, ' ')}\n`).catch(() => {});
           });
+        } else if (line.startsWith('J:DLAM run ')) {
+          const actionId = line.slice(11).trim();
+          runDlamAction({ actionId }).catch((e) => {
+            esp32Send(`J:DLAM_DONE ERR: ${String(e.message).slice(0, 60)}`).catch(() => {});
+          });
         } else if (line.startsWith('J:AI_ASK ')) {
           const prompt = line.slice(9).trim();
           askLocalLlama(prompt).then((reply) => {
@@ -2099,6 +2104,47 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
+    // ---------- DLAM (Device Large Action Model) & Teach Mode API ----------
+    if (req.method === 'GET' && url.pathname === '/api/dlam/workflows') {
+      const workflows = await loadDlamWorkflows();
+      return sendJson(res, 200, { ok: true, workflows });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/dlam/workflows') {
+      const body = await readJson(req);
+      const name = String(body.name || '').trim();
+      const instructions = String(body.instructions || '').trim();
+      if (!name || !instructions) {
+        return sendJson(res, 400, { ok: false, error: 'Name and instructions required' });
+      }
+      const workflows = await loadDlamWorkflows();
+      const wf = {
+        id: `wf_${Date.now().toString(36)}`,
+        name: name.slice(0, 40),
+        instructions: instructions.slice(0, 600),
+        createdAt: new Date().toISOString(),
+      };
+      workflows.unshift(wf);
+      await saveDlamWorkflows(workflows);
+      return sendJson(res, 200, { ok: true, workflow: wf, workflows });
+    }
+
+    if (req.method === 'DELETE' && url.pathname.startsWith('/api/dlam/workflows/')) {
+      const id = decodeURIComponent(url.pathname.slice('/api/dlam/workflows/'.length));
+      const workflows = (await loadDlamWorkflows()).filter((w) => w.id !== id);
+      await saveDlamWorkflows(workflows);
+      return sendJson(res, 200, { ok: true, workflows });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/dlam/run') {
+      const body = await readJson(req);
+      const resDlam = await runDlamAction({
+        actionId: body.actionId || '',
+        goal: body.goal || '',
+      });
+      return sendJson(res, 200, resDlam);
+    }
+
     // ---------- Replicated Jarvis Memory System API ----------
     if (req.method === 'GET' && url.pathname === '/api/memory') {
       return sendJson(res, 200, mem.getMemorySummary());
@@ -2225,6 +2271,104 @@ let lastButtonSeq = null;
 let buttonAskRunning = false;
 
 // Prevent USB serial disconnect (SIGHUP) from killing the background daemon
+const DLAM_WORKFLOWS_PATH = path.join(os.homedir(), 'Jarvis', 'ESP32-Memory', 'dlam_workflows.json');
+
+async function loadDlamWorkflows() {
+  try {
+    if (existsSync(DLAM_WORKFLOWS_PATH)) {
+      const arr = JSON.parse(await fs.readFile(DLAM_WORKFLOWS_PATH, 'utf8'));
+      if (Array.isArray(arr)) return arr;
+    }
+  } catch {}
+  return [];
+}
+
+async function saveDlamWorkflows(workflows) {
+  await fs.mkdir(path.dirname(DLAM_WORKFLOWS_PATH), { recursive: true });
+  await fs.writeFile(DLAM_WORKFLOWS_PATH, JSON.stringify(workflows, null, 2), 'utf8');
+}
+
+async function runDlamAction({ actionId = '', goal = '' }) {
+  const sendStep = async (txt) => {
+    const clean = String(txt || '').replace(/[\r\n]+/g, ' ').slice(0, 72);
+    await esp32Send(`J:DLAM_STEP ${clean}`).catch(() => {});
+  };
+  const sendDone = async (txt) => {
+    const clean = String(txt || '').replace(/[\r\n]+/g, ' ').slice(0, 80);
+    await esp32Send(`J:DLAM_DONE ${clean}`).catch(() => {});
+  };
+
+  if (actionId === 'media_toggle') {
+    await sendStep('1/1 TOGGLING MEDIA...');
+    try {
+      if (process.platform === 'linux') {
+        await execAsync('playerctl play-pause || xdotool key XF86AudioPlay', { timeout: 4000 });
+      } else if (process.platform === 'darwin') {
+        await execAsync(`osascript -e 'tell application "System Events" to key code 16'`, { timeout: 4000 });
+      } else {
+        await execAsync(`powershell -NoProfile -Command "(New-Object -ComObject WScript.Shell).SendKeys([char]179)"`, { timeout: 4000 });
+      }
+      await sendDone('MEDIA PLAY/PAUSE OK');
+      return { ok: true, actionId, steps: ['Toggled system media playback'], reply: 'Media play/pause toggled.' };
+    } catch (e) {
+      await sendDone('MEDIA KEY SENT');
+      return { ok: true, actionId, steps: ['Attempted media toggle'], reply: e.message };
+    }
+  }
+
+  if (actionId === 'open_youtube') {
+    await sendStep('1/1 OPENING YOUTUBE...');
+    const opener = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'start ""' : 'xdg-open';
+    exec(`${opener} "https://youtube.com"`);
+    await sendDone('YOUTUBE OPENED!');
+    return { ok: true, actionId, steps: ['Launched https://youtube.com'], reply: 'Opened YouTube in your browser.' };
+  }
+
+  if (actionId === 'voice_lam') {
+    await sendStep('LISTENING FOR GOAL...');
+    triggerButtonAsk();
+    return { ok: true, actionId, steps: ['Triggered Voice LAM Ask'], reply: 'Listening for your voice LAM goal...' };
+  }
+
+  let effectiveGoal = String(goal || '').trim();
+  const steps = [];
+
+  if (actionId === 'screen_summary') {
+    effectiveGoal = 'Check what is currently running on my computer (active apps, CPU, RAM) and summarize it in 1 short sentence.';
+  } else if (actionId === 'run_taught') {
+    const wfs = await loadDlamWorkflows();
+    if (!wfs.length) {
+      await sendDone('NO TAUGHT MACRO YET');
+      return { ok: false, error: 'No taught workflows saved yet. Use Teach Mode in Studio first!' };
+    }
+    const wf = wfs[0];
+    effectiveGoal = `Execute the taught workflow "${wf.name}": ${wf.instructions}`;
+    steps.push(`Loaded taught workflow: ${wf.name}`);
+  } else if (actionId && !effectiveGoal) {
+    const wfs = await loadDlamWorkflows();
+    const match = wfs.find((w) => w.id === actionId);
+    if (match) {
+      effectiveGoal = `Execute the taught workflow "${match.name}": ${match.instructions}`;
+      steps.push(`Loaded taught workflow: ${match.name}`);
+    }
+  }
+
+  if (!effectiveGoal) {
+    await sendDone('NO GOAL PROVIDED');
+    return { ok: false, error: 'No DLAM goal or action provided.' };
+  }
+
+  await sendStep(`1/2 PLANNING: ${effectiveGoal.slice(0, 28)}`);
+  steps.push(`Planning LAM goal: ${effectiveGoal}`);
+  const lamPrompt =
+    `[DLAM EXECUTION MODE] Execute this real-world action goal on the user's computer using your tools (pc_open_url, pc_run_shell, pc_type_text, pc_press_key, pc_get_stats, esp32_set_eyes, memory_save, etc.), then confirm in 1 short sentence: ${effectiveGoal}`;
+  await sendStep('2/2 EXECUTING TOOLS...');
+  const res = await handleChat(lamPrompt, null);
+  const reply = res?.reply || 'Action completed.';
+  steps.push(`Result: ${reply}`);
+  await sendDone(reply);
+  return { ok: true, actionId: actionId || 'lam_goal', steps, reply };
+}
 process.on('SIGHUP', () => {
   usbConnected = false;
   usbFd?.close().catch(() => {});

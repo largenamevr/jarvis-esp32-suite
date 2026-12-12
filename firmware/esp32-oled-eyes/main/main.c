@@ -587,6 +587,19 @@ static void jarvis_handle_line_reply(char *line, jarvis_ctrl_t *ctrl, int64_t no
         r1_os_set_reply(cmd + 5);
         r1_os_set_card(R1_CARD_VOICE_AI, now_ms);
         if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:OK text\n");
+    } else if (strncmp(cmd, "DLAM_STEP ", 10) == 0) {
+        r1_os_dlam_set_status(cmd + 10, true, now_ms);
+        ctrl->mode = EYE_MODE_TOOL;
+        ctrl->mode_since_ms = now_ms;
+        ctrl->last_rx_ms = now_ms;
+        if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:OK dlam_step\n");
+    } else if (strncmp(cmd, "DLAM_DONE ", 10) == 0) {
+        r1_os_dlam_set_status(cmd + 10, false, now_ms);
+        r1_os_set_reply(cmd + 10);
+        ctrl->mode = EYE_MODE_HAPPY;
+        ctrl->mode_since_ms = now_ms;
+        ctrl->last_rx_ms = now_ms;
+        if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:OK dlam_done\n");
     } else if (strncmp(cmd, "GAZE ", 5) == 0) {
         float dx = 0.0f, dy = 0.0f;
         if (sscanf(cmd + 5, "%f %f", &dx, &dy) == 2) {
@@ -991,24 +1004,29 @@ static void touch_poll(touch_state_t *ts, jarvis_ctrl_t *ctrl, int64_t now_ms)
             ts->last_tap_ms = now_ms;
             touch_emit("down", val, ts->baseline);
 
-            // Expressive Cozmo touch reactions!
-            if (ts->tap_streak == 1) {
-                ctrl->mode = EYE_MODE_HAPPY;
-            } else if (ts->tap_streak == 2) {
-                ctrl->mode = EYE_MODE_HAPPY;
-                ctrl->trigger_wink = true;
-            } else if (ts->tap_streak == 3) {
-                ctrl->mode = EYE_MODE_LISTENING; // Surprised / Awe!
-            } else if (ts->tap_streak == 4) {
-                ctrl->mode = EYE_MODE_CURIOUS;   // Suspicious / Curious
+            if (r1_os_get_card() == R1_CARD_DLAM) {
+                // On DLAM card, tapping D4 cycles through executable actions!
+                r1_os_dlam_next_item();
             } else {
-                ctrl->mode = EYE_MODE_ANGRY;     // Playful "stop poking me!"
-                ts->tap_streak = 0;
+                // Expressive Cozmo / Rabbit touch reactions!
+                if (ts->tap_streak == 1) {
+                    ctrl->mode = EYE_MODE_HAPPY;
+                } else if (ts->tap_streak == 2) {
+                    ctrl->mode = EYE_MODE_HAPPY;
+                    ctrl->trigger_wink = true;
+                } else if (ts->tap_streak == 3) {
+                    ctrl->mode = EYE_MODE_LISTENING; // Surprised / Awe!
+                } else if (ts->tap_streak == 4) {
+                    ctrl->mode = EYE_MODE_CURIOUS;   // Suspicious / Curious
+                } else {
+                    ctrl->mode = EYE_MODE_ANGRY;     // Playful "stop poking me!"
+                    ts->tap_streak = 0;
+                }
+                ctrl->mode_since_ms = now_ms;
+                ctrl->last_rx_ms = now_ms;
+                ctrl->has_gaze_override = false;
+                ts->reaction_until_ms = now_ms + TOUCH_REACTION_MS;
             }
-            ctrl->mode_since_ms = now_ms;
-            ctrl->last_rx_ms = now_ms;
-            ctrl->has_gaze_override = false;
-            ts->reaction_until_ms = now_ms + TOUCH_REACTION_MS;
         } else {
             if (!ts->hold_fired) {
                 touch_emit("tap", val, ts->baseline);
@@ -1216,6 +1234,16 @@ static void web_fb_callback(uint8_t *dst, size_t len)
 static void r1_action_handler(const char *action, const char *arg)
 {
     if (!action) return;
+    if (strcmp(action, "dlam") == 0 && arg) {
+        char msg[64];
+        int n = snprintf(msg, sizeof(msg), "J:DLAM run %s\n", arg);
+        if (n > 0) {
+#if JARVIS_SERIAL_ENABLE
+            uart_write_bytes(JARVIS_UART_PORT, msg, (size_t)n);
+#endif
+        }
+        return;
+    }
 #if WIFI_BRIDGE_ENABLE
     if (strcmp(action, "backend") == 0 && arg) {
         ai_agent_set_backend(arg);

@@ -4,11 +4,12 @@
 #include <stdint.h>
 
 typedef enum {
-    R1_CARD_COMPANION = 0, // Animated R1 Rabbit Buddy (or Cozmo Eyes)
+    R1_CARD_COMPANION = 0, // Animated R1 Origami Rabbit Buddy (or Cozmo Eyes)
     R1_CARD_VOICE_AI  = 1, // Walkie-Talkie PTT + Live Waveform + Auto-Scrolling AI Reply
-    R1_CARD_AGENTS    = 2, // OpenClaw / Hermes / Gemini / Local + Buddy Switcher
-    R1_CARD_SYSTEM    = 3, // Telemetry: IP, RSSI, RAM, Uptime, D4 Touch Meter
-    R1_CARD_COUNT     = 4,
+    R1_CARD_DLAM      = 2, // Device Large Action Model (Executable Actions + Live Step HUD)
+    R1_CARD_AGENTS    = 3, // Gemini / Antigravity / OpenClaw / Hermes / Local
+    R1_CARD_SYSTEM    = 4, // Telemetry: IP, RSSI, RAM, Uptime, D4 Touch Meter
+    R1_CARD_COUNT     = 5,
 } r1_card_t;
 
 typedef enum {
@@ -41,6 +42,8 @@ r1_card_t r1_os_get_card(void);
 void r1_os_set_buddy(r1_buddy_t buddy);
 r1_buddy_t r1_os_get_buddy(void);
 void r1_os_set_reply(const char *text);
+void r1_os_dlam_next_item(void);
+void r1_os_dlam_set_status(const char *status, bool active, int64_t now_ms);
 
 // Trigger primary action on the current card (e.g. cycle agent backend on AGENTS card)
 bool r1_os_on_button_press(int64_t now_ms);
