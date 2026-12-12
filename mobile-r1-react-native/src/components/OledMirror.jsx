@@ -47,7 +47,7 @@ export default function OledMirror({ esp32Url, accentColor = COLORS.orange }) {
           setHasFrame(true);
         }
       }
-      timer = setTimeout(tick, tr === 'bluetooth' ? 110 : tr === 'wifi' ? 120 : 900);
+      timer = setTimeout(tick, tr === 'usb' ? 95 : tr === 'bluetooth' ? 110 : tr === 'wifi' ? 120 : 900);
     };
 
     tick();
@@ -80,7 +80,7 @@ export default function OledMirror({ esp32Url, accentColor = COLORS.orange }) {
         {!hasFrame && (
           <View style={styles.overlay}>
             <Text style={styles.overlayTitle}>WAITING FOR ESP32 OLED</Text>
-            <Text style={styles.overlaySub}>Connect Bluetooth (BT LINK) or Wi-Fi</Text>
+            <Text style={styles.overlaySub}>Connect USB OTG, Bluetooth, or Wi-Fi</Text>
           </View>
         )}
       </Pressable>
@@ -92,7 +92,9 @@ export default function OledMirror({ esp32Url, accentColor = COLORS.orange }) {
               styles.dot,
               {
                 backgroundColor:
-                  transport === 'bluetooth'
+                  transport === 'usb'
+                    ? COLORS.amber
+                    : transport === 'bluetooth'
                     ? COLORS.green
                     : transport === 'wifi'
                     ? COLORS.cyan
@@ -101,7 +103,9 @@ export default function OledMirror({ esp32Url, accentColor = COLORS.orange }) {
             ]}
           />
           <Text style={styles.pillText}>
-            {transport === 'bluetooth'
+            {transport === 'usb'
+              ? 'LIVE USB MIRROR'
+              : transport === 'bluetooth'
               ? 'LIVE BT MIRROR'
               : transport === 'wifi'
               ? 'LIVE WIFI MIRROR'

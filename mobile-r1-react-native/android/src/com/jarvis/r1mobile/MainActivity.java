@@ -2,9 +2,11 @@ package com.jarvis.r1mobile;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.PendingIntent;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothSocket;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -12,6 +14,12 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.hardware.camera2.CameraManager;
+import android.hardware.usb.UsbConstants;
+import android.hardware.usb.UsbDevice;
+import android.hardware.usb.UsbDeviceConnection;
+import android.hardware.usb.UsbEndpoint;
+import android.hardware.usb.UsbInterface;
+import android.hardware.usb.UsbManager;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.BatteryManager;
@@ -34,11 +42,13 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.Set;
 import java.util.UUID;
 
 public class MainActivity extends Activity {
     private static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
+    private static final String ACTION_USB_PERMISSION = "com.jarvis.r1mobile.USB_PERMISSION";
     private WebView webView;
     private BluetoothSocket btSocket;
     private OutputStream btOut;
@@ -46,6 +56,37 @@ public class MainActivity extends Activity {
     private volatile String btName = "";
     private volatile String btMac = "";
     private volatile String lastBtFb = "";
+
+    // USB OTG Serial (CP210x / CH340 / FTDI / CDC-ACM)
+    private UsbDeviceConnection usbConn;
+    private UsbInterface usbIntf;
+    private UsbEndpoint usbIn;
+    private UsbEndpoint usbOut;
+    private volatile boolean usbConnected = false;
+    private volatile String usbName = "";
+    private volatile int usbVid = 0;
+    private volatile int usbPid = 0;
+    private volatile String lastUsbFb = "";
+    private boolean usbReceiverRegistered = false;
+
+    private final BroadcastReceiver usbReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            String action = intent.getAction();
+            if (ACTION_USB_PERMISSION.equals(action)) {
+                UsbDevice dev = intent.getParcelableExtra(UsbManager.EXTRA_DEVICE);
+                boolean granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false);
+                if (granted && dev != null) {
+                    new Thread(() -> openUsbSerialDevice(dev)).start();
+                } else {
+                    notifyJsUsbStatus("USB permission denied");
+                }
+            } else if (UsbManager.ACTION_USB_DEVICE_DETACHED.equals(action)) {
+                closeUsb();
+                notifyJsUsbStatus("USB OTG disconnected");
+            }
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -78,10 +119,22 @@ public class MainActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
 
         webView.addJavascriptInterface(new BtBridge(), "JarvisBT");
+        webView.addJavascriptInterface(new UsbBridge(), "JarvisUSB");
         webView.addJavascriptInterface(new PhoneBridge(), "JarvisPhone");
         webView.setWebViewClient(new WebViewClient());
         webView.setWebChromeClient(new WebChromeClient());
         setContentView(webView);
+
+        try {
+            IntentFilter uf = new IntentFilter(ACTION_USB_PERMISSION);
+            uf.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(usbReceiver, uf, Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                registerReceiver(usbReceiver, uf);
+            }
+            usbReceiverRegistered = true;
+        } catch (Throwable ignored) {}
 
         webView.loadUrl("file:///android_asset/index.html");
     }
@@ -255,6 +308,293 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void closeUsb() {
+        usbConnected = false;
+        usbName = "";
+        usbVid = 0;
+        usbPid = 0;
+        lastUsbFb = "";
+        try {
+            if (usbConn != null && usbIntf != null) usbConn.releaseInterface(usbIntf);
+        } catch (Throwable ignored) {}
+        try {
+            if (usbConn != null) usbConn.close();
+        } catch (Throwable ignored) {}
+        usbConn = null;
+        usbIntf = null;
+        usbIn = null;
+        usbOut = null;
+    }
+
+    private void notifyJsUsbStatus(final String errMsg) {
+        runOnUiThread(() -> {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("available", getSystemService(Context.USB_SERVICE) != null);
+                o.put("connected", usbConnected);
+                o.put("name", usbName != null ? usbName : "");
+                o.put("vid", usbVid);
+                o.put("pid", usbPid);
+                if (errMsg != null && !errMsg.isEmpty()) o.put("error", errMsg);
+                String js = "window.__onJarvisUsbStatus && window.__onJarvisUsbStatus(" + o.toString() + ");";
+                webView.evaluateJavascript(js, null);
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    private String usbChipLabel(int vid) {
+        if (vid == 0x10C4) return "CP210x";
+        if (vid == 0x1A86) return "CH340";
+        if (vid == 0x0403) return "FTDI";
+        if (vid == 0x303A) return "ESP32-USB";
+        return "USB-UART";
+    }
+
+    private void configureUsbSerial115200(UsbDeviceConnection conn, int vid, int intfIdx) {
+        if (vid == 0x10C4) {
+            // Silicon Labs CP2102 / CP2104 (standard ESP32 DevKit v1)
+            conn.controlTransfer(0x41, 0x00, 0x0001, intfIdx, null, 0, 500); // IFC_ENABLE = 1
+            byte[] baud = new byte[] { (byte) 0x00, (byte) 0xC2, (byte) 0x01, (byte) 0x00 }; // 115200 LE
+            conn.controlTransfer(0x41, 0x1E, 0x0000, intfIdx, baud, 4, 500); // SET_BAUDRATE
+            conn.controlTransfer(0x41, 0x03, 0x0800, intfIdx, null, 0, 500); // 8N1
+            conn.controlTransfer(0x41, 0x07, 0x0300, intfIdx, null, 0, 500); // DTR=0, RTS=0
+        } else if (vid == 0x1A86) {
+            // WCH CH340 / CH341
+            conn.controlTransfer(0x40, 0xA1, 0x0000, 0x0000, null, 0, 500); // init
+            conn.controlTransfer(0x40, 0x9A, 0x1312, 0xCC03, null, 0, 500); // 115200 baud
+            conn.controlTransfer(0x40, 0x9A, 0x0F2C, 0x0008, null, 0, 500); // divisor
+            conn.controlTransfer(0x40, 0x9A, 0x2518, 0x00C3, null, 0, 500); // 8N1
+            conn.controlTransfer(0x40, 0xA4, 0x00FF, 0x0000, null, 0, 500); // DTR/RTS inactive
+        } else if (vid == 0x0403) {
+            // FTDI FT232R
+            conn.controlTransfer(0x40, 0x00, 0x0000, intfIdx, null, 0, 500); // reset
+            conn.controlTransfer(0x40, 0x03, 0x001A, intfIdx, null, 0, 500); // 115200 baud
+            conn.controlTransfer(0x40, 0x04, 0x0008, intfIdx, null, 0, 500); // 8N1
+        } else {
+            // Standard USB CDC-ACM (ESP32-S3 / C3 native USB, etc.)
+            byte[] lineCoding = new byte[] {
+                (byte) 0x00, (byte) 0xC2, (byte) 0x01, (byte) 0x00, // 115200 LE
+                0x00, // 1 stop bit
+                0x00, // no parity
+                0x08  // 8 data bits
+            };
+            conn.controlTransfer(0x21, 0x20, 0x0000, intfIdx, lineCoding, 7, 500); // SET_LINE_CODING
+            conn.controlTransfer(0x21, 0x22, 0x0000, intfIdx, null, 0, 500);       // SET_CONTROL_LINE_STATE
+        }
+    }
+
+    private void openUsbSerialDevice(UsbDevice dev) {
+        closeUsb();
+        try {
+            UsbManager mgr = (UsbManager) getSystemService(Context.USB_SERVICE);
+            if (mgr == null) {
+                notifyJsUsbStatus("USB Host not supported on this phone");
+                return;
+            }
+            UsbDeviceConnection conn = mgr.openDevice(dev);
+            if (conn == null) {
+                notifyJsUsbStatus("Failed to open USB device");
+                return;
+            }
+            UsbInterface dataIntf = null;
+            UsbEndpoint epIn = null;
+            UsbEndpoint epOut = null;
+            int intfIdx = 0;
+
+            for (int i = 0; i < dev.getInterfaceCount(); i++) {
+                UsbInterface intf = dev.getInterface(i);
+                UsbEndpoint candIn = null;
+                UsbEndpoint candOut = null;
+                for (int e = 0; e < intf.getEndpointCount(); e++) {
+                    UsbEndpoint ep = intf.getEndpoint(e);
+                    if (ep.getType() == UsbConstants.USB_ENDPOINT_XFER_BULK) {
+                        if (ep.getDirection() == UsbConstants.USB_DIR_IN) candIn = ep;
+                        else candOut = ep;
+                    }
+                }
+                if (candIn != null && candOut != null) {
+                    dataIntf = intf;
+                    epIn = candIn;
+                    epOut = candOut;
+                    intfIdx = intf.getId();
+                    break;
+                }
+            }
+
+            if (dataIntf == null || epIn == null || epOut == null) {
+                conn.close();
+                notifyJsUsbStatus("No USB UART bulk endpoints found");
+                return;
+            }
+
+            // Claim CDC control interface 0 too if separate
+            if (dev.getInterfaceCount() > 1 && dataIntf.getId() != 0) {
+                try { conn.claimInterface(dev.getInterface(0), true); } catch (Throwable ignored) {}
+            }
+            if (!conn.claimInterface(dataIntf, true)) {
+                conn.close();
+                notifyJsUsbStatus("Failed to claim USB UART interface");
+                return;
+            }
+
+            configureUsbSerial115200(conn, dev.getVendorId(), intfIdx);
+
+            usbConn = conn;
+            usbIntf = dataIntf;
+            usbIn = epIn;
+            usbOut = epOut;
+            usbVid = dev.getVendorId();
+            usbPid = dev.getProductId();
+            String prod = null;
+            try { prod = dev.getProductName(); } catch (Throwable ignored) {}
+            usbName = (prod != null && !prod.isEmpty()) ? prod : (usbChipLabel(usbVid) + " OTG");
+            usbConnected = true;
+            lastUsbFb = "";
+            notifyJsUsbStatus("");
+
+            // Background USB bulk-IN reader thread for J:FB / J:FB64 lines
+            final UsbDeviceConnection rConn = conn;
+            final UsbEndpoint rIn = epIn;
+            new Thread(() -> {
+                byte[] buf = new byte[512];
+                StringBuilder sb = new StringBuilder(4200);
+                while (usbConnected) {
+                    int n = rConn.bulkTransfer(rIn, buf, buf.length, 250);
+                    if (n > 0) {
+                        for (int i = 0; i < n; i++) {
+                            char c = (char) (buf[i] & 0xFF);
+                            if (c == '\n' || c == '\r') {
+                                if (sb.length() > 0) {
+                                    String line = sb.toString();
+                                    sb.setLength(0);
+                                    if (line.startsWith("J:FB64 ")) {
+                                        lastUsbFb = "B64:" + line.substring(7).trim();
+                                    } else if (line.startsWith("J:FB ")) {
+                                        lastUsbFb = "RLE:" + line.substring(5).trim();
+                                    }
+                                }
+                            } else if (sb.length() < 4200) {
+                                sb.append(c);
+                            } else {
+                                sb.setLength(0);
+                            }
+                        }
+                    }
+                }
+            }).start();
+        } catch (Throwable e) {
+            closeUsb();
+            notifyJsUsbStatus("USB connect failed: " + e.getMessage());
+        }
+    }
+
+    public class UsbBridge {
+        @JavascriptInterface
+        public String status() {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("available", getSystemService(Context.USB_SERVICE) != null);
+                o.put("connected", usbConnected);
+                o.put("name", usbName != null ? usbName : "");
+                o.put("vid", usbVid);
+                o.put("pid", usbPid);
+                return o.toString();
+            } catch (Throwable e) {
+                return "{\"available\":false,\"connected\":false,\"name\":\"\"}";
+            }
+        }
+
+        @JavascriptInterface
+        public String listDevices() {
+            JSONArray arr = new JSONArray();
+            try {
+                UsbManager mgr = (UsbManager) getSystemService(Context.USB_SERVICE);
+                if (mgr != null) {
+                    HashMap<String, UsbDevice> map = mgr.getDeviceList();
+                    if (map != null) {
+                        for (UsbDevice d : map.values()) {
+                            JSONObject item = new JSONObject();
+                            String prod = null;
+                            try { prod = d.getProductName(); } catch (Throwable ignored) {}
+                            item.put("id", d.getDeviceId());
+                            item.put("name", (prod != null && !prod.isEmpty()) ? prod : usbChipLabel(d.getVendorId()));
+                            item.put("chip", usbChipLabel(d.getVendorId()));
+                            item.put("vid", String.format("%04X", d.getVendorId()));
+                            item.put("pid", String.format("%04X", d.getProductId()));
+                            arr.put(item);
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+            return arr.toString();
+        }
+
+        @JavascriptInterface
+        public void connect(final int deviceId) {
+            try {
+                UsbManager mgr = (UsbManager) getSystemService(Context.USB_SERVICE);
+                if (mgr == null) {
+                    notifyJsUsbStatus("USB OTG Host unavailable");
+                    return;
+                }
+                HashMap<String, UsbDevice> map = mgr.getDeviceList();
+                UsbDevice target = null;
+                if (map != null) {
+                    for (UsbDevice d : map.values()) {
+                        if (deviceId <= 0 || d.getDeviceId() == deviceId) {
+                            target = d;
+                            break;
+                        }
+                    }
+                }
+                if (target == null) {
+                    notifyJsUsbStatus("No USB OTG ESP32 detected");
+                    return;
+                }
+                final UsbDevice chosen = target;
+                if (mgr.hasPermission(chosen)) {
+                    new Thread(() -> openUsbSerialDevice(chosen)).start();
+                } else {
+                    int flags = Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0;
+                    Intent piIntent = new Intent(ACTION_USB_PERMISSION);
+                    piIntent.setPackage(getPackageName());
+                    PendingIntent pi = PendingIntent.getBroadcast(MainActivity.this, 0, piIntent, flags);
+                    mgr.requestPermission(chosen, pi);
+                }
+            } catch (Throwable e) {
+                notifyJsUsbStatus("USB error: " + e.getMessage());
+            }
+        }
+
+        @JavascriptInterface
+        public void disconnect() {
+            closeUsb();
+            notifyJsUsbStatus("");
+        }
+
+        @JavascriptInterface
+        public boolean send(final String cmd) {
+            if (!usbConnected || usbConn == null || usbOut == null || cmd == null) return false;
+            try {
+                String line = cmd.endsWith("\n") ? cmd : (cmd + "\n");
+                byte[] bytes = line.getBytes(StandardCharsets.UTF_8);
+                synchronized (MainActivity.this) {
+                    int sent = usbConn.bulkTransfer(usbOut, bytes, bytes.length, 500);
+                    return sent >= 0;
+                }
+            } catch (Throwable e) {
+                closeUsb();
+                notifyJsUsbStatus("USB OTG link lost");
+                return false;
+            }
+        }
+
+        @JavascriptInterface
+        public String getLastFb() {
+            return lastUsbFb != null ? lastUsbFb : "";
+        }
+    }
+
     public class PhoneBridge {
         @JavascriptInterface
         public String getPhoneInfo() {
@@ -381,6 +721,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         closeBt();
+        closeUsb();
+        if (usbReceiverRegistered) {
+            try { unregisterReceiver(usbReceiver); } catch (Throwable ignored) {}
+            usbReceiverRegistered = false;
+        }
         super.onDestroy();
     }
 

@@ -65,8 +65,63 @@ export function btDisconnect() {
   return false;
 }
 
+export function usbGetStatus() {
+  try {
+    if (typeof window !== 'undefined' && window.JarvisUSB && typeof window.JarvisUSB.status === 'function') {
+      const parsed = JSON.parse(String(window.JarvisUSB.status() || '{}'));
+      if (parsed && typeof parsed === 'object') {
+        return {
+          available: Boolean(parsed.available),
+          connected: Boolean(parsed.connected),
+          name: String(parsed.name || ''),
+        };
+      }
+    }
+  } catch {}
+  return { available: false, connected: false, name: '' };
+}
+
+export function usbListDevices() {
+  try {
+    if (typeof window !== 'undefined' && window.JarvisUSB && typeof window.JarvisUSB.listDevices === 'function') {
+      const parsed = JSON.parse(String(window.JarvisUSB.listDevices() || '[]'));
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {}
+  return [];
+}
+
+export function usbConnect(deviceId = 0) {
+  try {
+    if (typeof window !== 'undefined' && window.JarvisUSB && typeof window.JarvisUSB.connect === 'function') {
+      window.JarvisUSB.connect(Number(deviceId || 0));
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+export function usbDisconnect() {
+  try {
+    if (typeof window !== 'undefined' && window.JarvisUSB && typeof window.JarvisUSB.disconnect === 'function') {
+      window.JarvisUSB.disconnect();
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
 export async function esp32Cmd(esp32Url, cmd) {
-  // Prefer direct Bluetooth SPP when connected on Android (works 100% offline, no Wi-Fi needed!)
+  // 1. Prefer direct USB OTG UART when plugged in (zero Bluetooth, zero Wi-Fi needed!)
+  try {
+    const ust = usbGetStatus();
+    if (ust.connected && window.JarvisUSB && typeof window.JarvisUSB.send === 'function') {
+      const ok = window.JarvisUSB.send(String(cmd || ''));
+      if (ok) return { ok: true, transport: 'usb' };
+    }
+  } catch {}
+
+  // 2. Next prefer direct Bluetooth SPP when connected on Android (works 100% offline!)
   try {
     const st = btGetStatus();
     if (st.connected && window.JarvisBT && typeof window.JarvisBT.send === 'function') {
@@ -76,7 +131,7 @@ export async function esp32Cmd(esp32Url, cmd) {
   } catch {}
 
   const base = normalizeBaseUrl(esp32Url);
-  if (!base) return { ok: false, error: 'No ESP32 BT or Wi-Fi connection' };
+  if (!base) return { ok: false, error: 'No ESP32 USB, BT, or Wi-Fi connection' };
   try {
     const res = await fetchWithTimeout(`${base}/api/cmd`, {
       method: 'POST',
@@ -117,7 +172,24 @@ export function decodeBase64Fb(b64) {
 }
 
 export async function esp32FetchFb(esp32Url) {
-  // 1. Prefer Bluetooth SPP live OLED mirror when connected (works 100% offline!)
+  // 1. Prefer USB OTG UART live OLED mirror when plugged in (zero BT/Wi-Fi needed!)
+  try {
+    const ust = usbGetStatus();
+    if (ust.connected && window.JarvisUSB && typeof window.JarvisUSB.send === 'function') {
+      window.JarvisUSB.send('J:FB');
+      if (typeof window.JarvisUSB.getLastFb === 'function') {
+        const raw = String(window.JarvisUSB.getLastFb() || '');
+        let fb = null;
+        if (raw.startsWith('B64:')) fb = decodeBase64Fb(raw.slice(4));
+        else if (raw.startsWith('RLE:')) fb = decodeRleFbHex(raw.slice(4));
+        else fb = decodeRleFbHex(raw);
+        if (fb) return { fb, transport: 'usb' };
+      }
+      return { fb: null, transport: 'usb' };
+    }
+  } catch {}
+
+  // 2. Prefer Bluetooth SPP live OLED mirror when connected (works 100% offline!)
   try {
     const st = btGetStatus();
     if (st.connected && window.JarvisBT && typeof window.JarvisBT.send === 'function') {
@@ -147,6 +219,10 @@ export async function esp32FetchFb(esp32Url) {
 }
 
 export async function esp32Status(esp32Url) {
+  const usb = usbGetStatus();
+  if (usb.connected) {
+    return { connected: true, transport: 'usb', ip: `USB OTG: ${usb.name || 'UART 115200'}` };
+  }
   const bt = btGetStatus();
   if (bt.connected) {
     return { connected: true, transport: 'bluetooth', ip: `BT: ${bt.name || bt.mac}` };
@@ -164,14 +240,21 @@ export async function esp32Status(esp32Url) {
 }
 
 export async function esp32SetBackend(esp32Url, backend, apiUrl, model, apiKey) {
+  const usb = usbGetStatus();
+  try {
+    if (usb.connected && window.JarvisUSB && typeof window.JarvisUSB.send === 'function') {
+      window.JarvisUSB.send(`J:BACKEND ${backend}`);
+    }
+  } catch {}
   const bt = btGetStatus();
   try {
     if (bt.connected && window.JarvisBT && typeof window.JarvisBT.send === 'function') {
       window.JarvisBT.send(`J:BACKEND ${backend}`);
     }
   } catch {}
+  const localOk = usb.connected || bt.connected;
   const base = normalizeBaseUrl(esp32Url);
-  if (!base) return { ok: bt.connected };
+  if (!base) return { ok: localOk };
   try {
     const payload = { backend };
     if (apiUrl) payload.api_url = apiUrl;

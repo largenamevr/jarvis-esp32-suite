@@ -26,6 +26,10 @@ import {
   esp32SetBackend,
   esp32Status,
   sendAgentChat,
+  usbConnect,
+  usbDisconnect,
+  usbGetStatus,
+  usbListDevices,
 } from './src/services/jarvisApi';
 
 const STORAGE_KEY = 'jarvis_r1_mobile_cfg_v1';
@@ -55,10 +59,12 @@ export default function App() {
   const [apiKey, setApiKey] = useState('');
   const [useEsp32Device, setUseEsp32Device] = useState(false);
 
-  // Live ESP32 & Bluetooth status
+  // Live ESP32, Bluetooth & USB OTG status
   const [status, setStatus] = useState({ connected: false });
   const [btState, setBtState] = useState({ available: false, connected: false, name: '', mac: '' });
   const [btPaired, setBtPaired] = useState([]);
+  const [usbState, setUsbState] = useState({ available: false, connected: false, name: '' });
+  const [usbDevices, setUsbDevices] = useState([]);
   const [flashOn, setFlashOn] = useState(false);
 
   // Chat state
@@ -107,16 +113,24 @@ export default function App() {
     })();
   }, []);
 
-  // Poll ESP32 status & listen for native Android Bluetooth SPP events
+  // Poll ESP32 status & listen for native Android Bluetooth SPP + USB OTG events
   useEffect(() => {
     setBtState(btGetStatus());
     setBtPaired(btListPaired());
+    setUsbState(usbGetStatus());
+    setUsbDevices(usbListDevices());
     if (typeof window !== 'undefined') {
       window.__onJarvisBtStatus = (st) => {
         const safe = st && typeof st === 'object' ? st : { available: true, connected: false, name: '', mac: '' };
         setBtState(safe);
         if (safe.error) showToast(safe.error);
         else if (safe.connected) showToast(`BT Connected: ${safe.name || safe.mac}`);
+      };
+      window.__onJarvisUsbStatus = (st) => {
+        const safe = st && typeof st === 'object' ? st : { available: true, connected: false, name: '' };
+        setUsbState(safe);
+        if (safe.error) showToast(safe.error);
+        else if (safe.connected) showToast(`USB OTG Connected: ${safe.name || 'UART'}`);
       };
     }
     let alive = true;
@@ -349,6 +363,29 @@ export default function App() {
                   {btState.connected ? 'BT ON' : 'BT LINK'}
                 </Text>
               </Pressable>
+              <Pressable
+                style={[styles.actionBtn, { borderColor: usbState.connected ? COLORS.amber : COLORS.border }]}
+                onPress={() => {
+                  if (usbState.connected) {
+                    usbDisconnect();
+                    showToast('USB OTG disconnected');
+                  } else {
+                    const devs = usbListDevices();
+                    setUsbDevices(devs);
+                    if (devs.length > 0) {
+                      usbConnect(devs[0].id);
+                      showToast(`Connecting ${devs[0].name}...`);
+                    } else {
+                      setCard(3);
+                      showToast('Plug ESP32 via USB OTG cable, then tap Connect');
+                    }
+                  }
+                }}
+              >
+                <Text style={[styles.actionBtnText, { color: usbState.connected ? COLORS.amber : COLORS.text }]}>
+                  {usbState.connected ? 'USB ON' : 'USB OTG'}
+                </Text>
+              </Pressable>
             </View>
           </ScrollView>
         )}
@@ -488,12 +525,89 @@ export default function App() {
               >
                 <Text style={styles.saveBtnText}>SAVE &amp; SYNC TO ESP32</Text>
               </Pressable>
+              <Pressable
+                style={[styles.actionBtn, { borderColor: usbState.connected ? COLORS.amber : COLORS.border }]}
+                onPress={() => {
+                  if (usbState.connected) {
+                    usbDisconnect();
+                    showToast('USB OTG disconnected');
+                  } else {
+                    const devs = usbListDevices();
+                    setUsbDevices(devs);
+                    if (devs.length > 0) {
+                      usbConnect(devs[0].id);
+                      showToast(`Connecting ${devs[0].name}...`);
+                    } else {
+                      setCard(3);
+                      showToast('Plug ESP32 via USB OTG cable, then tap Connect');
+                    }
+                  }
+                }}
+              >
+                <Text style={[styles.actionBtnText, { color: usbState.connected ? COLORS.amber : COLORS.text }]}>
+                  {usbState.connected ? 'USB ON' : 'USB OTG'}
+                </Text>
+              </Pressable>
             </View>
           </ScrollView>
         )}
 
         {card === 3 && (
           <ScrollView contentContainerStyle={styles.cardPad}>
+            <Text style={styles.sectionLabel}>USB OTG UART (NO BLUETOOTH)</Text>
+            <View style={[styles.formCard, { marginBottom: 14 }]}>
+              <Text style={styles.teleLine}>
+                USB LINK: {usbState.connected ? `CONNECTED (${usbState.name || '115200 8N1'})` : 'DISCONNECTED'}
+              </Text>
+              <View style={[styles.rowGap, { marginTop: 6, marginBottom: 8 }]}>
+                <Pressable
+                  style={styles.actionBtn}
+                  onPress={() => {
+                    const devs = usbListDevices();
+                    setUsbDevices(devs);
+                    showToast(`Found ${devs.length} USB OTG device(s)`);
+                  }}
+                >
+                  <Text style={styles.actionBtnText}>SCAN USB</Text>
+                </Pressable>
+                {usbState.connected ? (
+                  <Pressable
+                    style={[styles.actionBtn, { borderColor: COLORS.red }]}
+                    onPress={() => usbDisconnect()}
+                  >
+                    <Text style={[styles.actionBtnText, { color: COLORS.red }]}>DISCONNECT</Text>
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    style={[styles.actionBtn, { borderColor: COLORS.amber }]}
+                    onPress={() => {
+                      usbConnect(0);
+                      showToast('Requesting USB OTG permission...');
+                    }}
+                  >
+                    <Text style={[styles.actionBtnText, { color: COLORS.amber }]}>CONNECT OTG</Text>
+                  </Pressable>
+                )}
+              </View>
+              {usbDevices.map((d) => (
+                <Pressable
+                  key={d.id}
+                  style={[styles.moodBtn, { marginBottom: 6 }]}
+                  onPress={() => {
+                    usbConnect(d.id);
+                    showToast(`Connecting ${d.name}...`);
+                  }}
+                >
+                  <Text style={styles.moodText}>
+                    {d.name} [{d.chip} {d.vid}:{d.pid}]
+                  </Text>
+                </Pressable>
+              ))}
+              {usbDevices.length === 0 && (
+                <Text style={styles.agentSub}>Plug ESP32 into phone with a USB-C OTG cable (CP2102 / CH340 / FTDI / CDC).</Text>
+              )}
+            </View>
+
             <Text style={styles.sectionLabel}>BLUETOOTH ESP32 CONTROL (SPP)</Text>
             <View style={styles.formCard}>
               <Text style={styles.teleLine}>
@@ -638,6 +752,29 @@ export default function App() {
                 }}
               >
                 <Text style={styles.sendBtnText}>PUSH</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.actionBtn, { borderColor: usbState.connected ? COLORS.amber : COLORS.border }]}
+                onPress={() => {
+                  if (usbState.connected) {
+                    usbDisconnect();
+                    showToast('USB OTG disconnected');
+                  } else {
+                    const devs = usbListDevices();
+                    setUsbDevices(devs);
+                    if (devs.length > 0) {
+                      usbConnect(devs[0].id);
+                      showToast(`Connecting ${devs[0].name}...`);
+                    } else {
+                      setCard(3);
+                      showToast('Plug ESP32 via USB OTG cable, then tap Connect');
+                    }
+                  }
+                }}
+              >
+                <Text style={[styles.actionBtnText, { color: usbState.connected ? COLORS.amber : COLORS.text }]}>
+                  {usbState.connected ? 'USB ON' : 'USB OTG'}
+                </Text>
               </Pressable>
             </View>
           </ScrollView>
