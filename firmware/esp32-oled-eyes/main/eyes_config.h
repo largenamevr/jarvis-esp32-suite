@@ -71,6 +71,14 @@
 #define BUTTON_DEBOUNCE_MS      40
 #define BUTTON_LONG_PRESS_MS    600
 
+// Two Navigation Buttons for R1 Card Stack (wired to GND with internal pull-up)
+// Left: D27 (GPIO 27) = Previous Card | Right: D32 (GPIO 32) = Next Card
+#define NAV_BUTTONS_ENABLE      1
+#define NAV_LEFT_GPIO           27
+#define NAV_RIGHT_GPIO          32
+#define NAV_DEBOUNCE_MS         35
+#define NAV_HOLD_MS             600
+
 // Capacitive Touch Reaction on D4 (GPIO 4 = TOUCH_PAD_NUM0)
 // Tap D4 to pet/poke the R1 Rabbit Buddy; hold D4 (0.65s) to flip R1 OS cards!
 #define TOUCH_ENABLE            1

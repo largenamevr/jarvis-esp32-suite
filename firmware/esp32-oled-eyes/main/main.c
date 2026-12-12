@@ -739,6 +739,119 @@ static void button_poll(button_state_t *btn, jarvis_ctrl_t *ctrl, int64_t now_ms
 }
 #endif
 
+#if NAV_BUTTONS_ENABLE
+typedef struct {
+    gpio_num_t gpio;
+    bool raw;
+    bool stable;
+    bool hold_fired;
+    int64_t change_ms;
+    int64_t down_ms;
+} nav_btn_t;
+
+typedef struct {
+    nav_btn_t left;
+    nav_btn_t right;
+} nav_buttons_t;
+
+static void nav_emit(const char *ev)
+{
+    char msg[32];
+    int n = snprintf(msg, sizeof(msg), "J:NAV %s\n", ev);
+    if (n > 0) {
+#if JARVIS_SERIAL_ENABLE
+        uart_write_bytes(JARVIS_UART_PORT, msg, (size_t)n);
+#endif
+    }
+}
+
+static void nav_btn_init_one(nav_btn_t *b, gpio_num_t pin, int64_t now_ms)
+{
+    gpio_config_t cfg = {
+        .pin_bit_mask = (1ULL << pin),
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    ESP_ERROR_CHECK(gpio_config(&cfg));
+    bool pressed = (gpio_get_level(pin) == 0);
+    b->gpio = pin;
+    b->raw = pressed;
+    b->stable = pressed;
+    b->hold_fired = false;
+    b->change_ms = now_ms;
+    b->down_ms = now_ms;
+}
+
+static void nav_buttons_init(nav_buttons_t *nb, int64_t now_ms)
+{
+    nav_btn_init_one(&nb->left, (gpio_num_t)NAV_LEFT_GPIO, now_ms);
+    nav_btn_init_one(&nb->right, (gpio_num_t)NAV_RIGHT_GPIO, now_ms);
+    ESP_LOGI(TAG, "R1 Nav buttons ready: LEFT=GPIO%d (D%d), RIGHT=GPIO%d (D%d)",
+             NAV_LEFT_GPIO, NAV_LEFT_GPIO, NAV_RIGHT_GPIO, NAV_RIGHT_GPIO);
+}
+
+static void nav_btn_poll_one(nav_btn_t *b, int64_t now_ms, bool *out_click, bool *out_hold)
+{
+    *out_click = false;
+    *out_hold = false;
+    bool raw = (gpio_get_level(b->gpio) == 0);
+    if (raw != b->raw) {
+        b->raw = raw;
+        b->change_ms = now_ms;
+    }
+    if ((now_ms - b->change_ms) >= NAV_DEBOUNCE_MS && raw != b->stable) {
+        b->stable = raw;
+        if (raw) {
+            b->down_ms = now_ms;
+            b->hold_fired = false;
+        } else if (!b->hold_fired) {
+            *out_click = true;
+        }
+    }
+    if (b->stable && !b->hold_fired && (now_ms - b->down_ms) >= NAV_HOLD_MS) {
+        b->hold_fired = true;
+        *out_hold = true;
+    }
+}
+
+static void nav_buttons_poll(nav_buttons_t *nb, jarvis_ctrl_t *ctrl, int64_t now_ms)
+{
+    bool l_click = false, l_hold = false;
+    bool r_click = false, r_hold = false;
+    nav_btn_poll_one(&nb->left, now_ms, &l_click, &l_hold);
+    nav_btn_poll_one(&nb->right, now_ms, &r_click, &r_hold);
+
+    if (l_click) {
+        nav_emit("left");
+        r1_os_prev_card(now_ms);
+    }
+    if (r_click) {
+        nav_emit("right");
+        r1_os_next_card(now_ms);
+    }
+    if (l_hold) {
+        nav_emit("left_hold");
+        // Toggle R1 Origami Rabbit <-> Cozmo Eyes and jump to Home card
+        r1_os_set_buddy(r1_os_get_buddy() == R1_BUDDY_RABBIT ? R1_BUDDY_COZMO : R1_BUDDY_RABBIT);
+        r1_os_set_card(R1_CARD_COMPANION, now_ms);
+    }
+    if (r_hold) {
+        nav_emit("right_hold");
+        bool consumed = r1_os_on_button_press(now_ms);
+        if (!consumed) {
+#if BUTTON_ENABLE
+            button_emit("press");
+#endif
+            ctrl->mode = EYE_MODE_LISTENING;
+            ctrl->mode_since_ms = now_ms;
+            ctrl->last_rx_ms = now_ms;
+        }
+    }
+}
+#endif
+
 #if TOUCH_ENABLE
 typedef struct {
     bool ok;
@@ -1154,6 +1267,11 @@ void app_main(void)
     touch_init(&touch, now_ms);
 #endif
 
+#if NAV_BUTTONS_ENABLE
+    nav_buttons_t nav_btns;
+    nav_buttons_init(&nav_btns, now_ms);
+#endif
+
     r1_os_init(r1_action_handler);
 
     while (1) {
@@ -1161,6 +1279,10 @@ void app_main(void)
 
 #if BUTTON_ENABLE
         button_poll(&button, &jarvis, now_ms);
+#endif
+
+#if NAV_BUTTONS_ENABLE
+        nav_buttons_poll(&nav_btns, &jarvis, now_ms);
 #endif
 
 #if TOUCH_ENABLE

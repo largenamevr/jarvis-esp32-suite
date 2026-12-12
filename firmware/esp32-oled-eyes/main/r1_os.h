@@ -36,6 +36,7 @@ typedef void (*r1_action_cb_t)(const char *action, const char *arg);
 void r1_os_init(r1_action_cb_t action_cb);
 void r1_os_set_card(r1_card_t card, int64_t now_ms);
 void r1_os_next_card(int64_t now_ms);
+void r1_os_prev_card(int64_t now_ms);
 r1_card_t r1_os_get_card(void);
 void r1_os_set_buddy(r1_buddy_t buddy);
 r1_buddy_t r1_os_get_buddy(void);

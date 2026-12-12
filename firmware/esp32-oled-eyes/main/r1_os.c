@@ -113,6 +113,96 @@ static void fill_ear(uint8_t *fb, float bx, float by, float tx, float ty, float 
     }
 }
 
+static void draw_line(uint8_t *fb, int x0, int y0, int x1, int y1, bool on)
+{
+    int dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
+    int dy = -abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
+    int err = dx + dy;
+    while (1) {
+        if (y0 >= 16 && y0 < OLED_HEIGHT) px(fb, x0, y0, on);
+        if (x0 == x1 && y0 == y1) break;
+        int e2 = 2 * err;
+        if (e2 >= dy) { err += dy; x0 += sx; }
+        if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+}
+
+// Crisp scanline polygon filler (clamped to blue band y=16..63)
+static void fill_poly(uint8_t *fb, const float *vx, const float *vy, int n, bool on)
+{
+    if (n < 3) return;
+    float min_y = vy[0], max_y = vy[0];
+    for (int i = 1; i < n; i++) {
+        if (vy[i] < min_y) min_y = vy[i];
+        if (vy[i] > max_y) max_y = vy[i];
+    }
+    int y0 = (int)floorf(min_y);
+    int y1 = (int)ceilf(max_y);
+    if (y0 < 16) y0 = 16;
+    if (y1 >= OLED_HEIGHT) y1 = OLED_HEIGHT - 1;
+
+    float nodes[16];
+    for (int y = y0; y <= y1; y++) {
+        float fy = (float)y + 0.5f;
+        int count = 0;
+        for (int i = 0, j = n - 1; i < n; j = i++) {
+            if ((vy[i] < fy && vy[j] >= fy) || (vy[j] < fy && vy[i] >= fy)) {
+                if (count < 16) {
+                    nodes[count++] = vx[i] + (fy - vy[i]) / (vy[j] - vy[i]) * (vx[j] - vx[i]);
+                }
+            }
+        }
+        // Sort intersections
+        for (int i = 1; i < count; i++) {
+            float k = nodes[i];
+            int j = i - 1;
+            while (j >= 0 && nodes[j] > k) { nodes[j + 1] = nodes[j]; j--; }
+            nodes[j + 1] = k;
+        }
+        for (int i = 0; i + 1 < count; i += 2) {
+            int x_start = (int)ceilf(nodes[i]);
+            int x_end = (int)floorf(nodes[i + 1]);
+            for (int x = x_start; x <= x_end; x++) {
+                px(fb, x, y, on);
+            }
+        }
+    }
+}
+
+// Draw a 4-point origami diamond/parallelogram ear with a crisp dark outline gap!
+static void draw_origami_ear(uint8_t *fb, float bx, float by, float len, float wid, float angle_rad)
+{
+    float ca = cosf(angle_rad), sa = sinf(angle_rad);
+    float px_n = -sa, py_n = ca; // perpendicular unit vector
+
+    // 4 vertices of the iconic angled parallelogram/diamond rabbit r1 ear:
+    // base -> upper-left shoulder -> pointed tip -> lower-right shoulder
+    float vx[4] = {
+        bx,
+        bx + ca * (len * 0.42f) + px_n * (wid * 0.55f),
+        bx + ca * len,
+        bx + ca * (len * 0.58f) - px_n * (wid * 0.55f),
+    };
+    float vy[4] = {
+        by,
+        by + sa * (len * 0.42f) + py_n * (wid * 0.55f),
+        by + sa * len,
+        by + sa * (len * 0.58f) - py_n * (wid * 0.55f),
+    };
+
+    // Draw 1px dark border around the ear first so it cleanly separates from the head & other ear
+    for (int i = 0; i < 4; i++) {
+        int j = (i + 1) % 4;
+        draw_line(fb, (int)roundf(vx[i]), (int)roundf(vy[i]), (int)roundf(vx[j]), (int)roundf(vy[j]), false);
+    }
+    // Slight expanded dark halo along base edge
+    draw_line(fb, (int)roundf(vx[0]) - 1, (int)roundf(vy[0]) + 1, (int)roundf(vx[3]) - 1, (int)roundf(vy[3]) + 1, false);
+    draw_line(fb, (int)roundf(vx[0]) - 1, (int)roundf(vy[0]), (int)roundf(vx[1]) - 1, (int)roundf(vy[1]), false);
+
+    // Fill bright ear interior
+    fill_poly(fb, vx, vy, 4, true);
+}
+
 static void draw_char(uint8_t *fb, int x, int y, char c, bool on)
 {
     if (c >= 'a' && c <= 'z') c = (char)(c - 'a' + 'A');
@@ -163,6 +253,11 @@ void r1_os_set_card(r1_card_t card, int64_t now_ms)
 void r1_os_next_card(int64_t now_ms)
 {
     r1_os_set_card((r1_card_t)(((int)s_card + 1) % R1_CARD_COUNT), now_ms);
+}
+
+void r1_os_prev_card(int64_t now_ms)
+{
+    r1_os_set_card((r1_card_t)(((int)s_card + R1_CARD_COUNT - 1) % R1_CARD_COUNT), now_ms);
 }
 
 r1_card_t r1_os_get_card(void) { return s_card; }
@@ -223,7 +318,7 @@ static void draw_r1_header(uint8_t *fb, const char *title, r1_card_t active_card
     }
 }
 
-// ---------- Animated R1 Rabbit Buddy (y=16..63) ----------
+// ---------- Animated R1 Origami Rabbit Buddy (y=16..63, matching rabbit r1 mascot) ----------
 static void draw_rabbit_buddy(uint8_t *fb, int64_t now_ms, const r1_frame_ctx_t *ctx)
 {
     float t = (float)now_ms * 0.001f;
@@ -237,130 +332,118 @@ static void draw_rabbit_buddy(uint8_t *fb, int64_t now_ms, const r1_frame_ctx_t 
     bool is_angry  = (strcmp(st, "angry") == 0);
     bool is_tool   = (strcmp(st, "tool") == 0);
 
-    // Gentle breathing + emotional bounce
-    float bounce = sinf(t * 2.4f) * 0.9f;
-    if (is_happy) bounce = -fabsf(sinf(t * 7.0f)) * 3.5f;
-    else if (is_speak) bounce = -fabsf(sinf(t * 10.0f)) * 1.8f;
-    else if (is_sleep) bounce = 2.5f + sinf(t * 1.2f) * 0.6f;
+    // Gentle floating bob + emotional bounce
+    float bounce = sinf(t * 2.2f) * 1.1f;
+    if (is_happy) bounce = -fabsf(sinf(t * 7.5f)) * 3.5f;
+    else if (is_speak) bounce = -fabsf(sinf(t * 10.5f)) * 1.8f;
+    else if (is_sleep) bounce = 2.5f + sinf(t * 1.2f) * 0.5f;
 
-    float gx = ctx->gaze_dx * 0.45f;
-    float gy = ctx->gaze_dy * 0.35f;
-    float cx = 64.0f + gx;
-    float cy = 48.0f + bounce + gy;
+    float gx = ctx->gaze_dx * 0.35f;
+    float gy = ctx->gaze_dy * 0.25f;
+
+    // Head center (slightly left of center so angled-right origami ears balance the frame!)
+    float hx = 56.0f + gx;
+    float hy = 48.0f + bounce + gy;
 
     // Periodic cute ear twitch
     float ear_twitch = 0.0f;
     int twitch_phase = (int)(now_ms % 4200);
-    if (twitch_phase < 160) {
-        ear_twitch = sinf((float)twitch_phase * 0.039f) * 4.5f;
+    if (twitch_phase < 180) {
+        ear_twitch = sinf((float)twitch_phase * 0.035f) * 0.22f;
     }
 
-    float l_base_x = cx - 9.0f, l_base_y = cy - 10.0f;
-    float r_base_x = cx + 9.0f, r_base_y = cy - 10.0f;
-    float l_tip_x = l_base_x - 3.5f + gx * 0.35f;
-    float l_tip_y = l_base_y - 16.0f;
-    float r_tip_x = r_base_x + 3.5f + gx * 0.35f + ear_twitch;
-    float r_tip_y = r_base_y - 16.0f + fabsf(ear_twitch) * 0.4f;
+    // Ear angles (default ~ -44 deg = up-and-right like the rabbit r1 logo!)
+    float ang_back  = -0.78f;
+    float ang_front = -0.74f + ear_twitch;
+    float ear_len = 22.0f;
+    float ear_wid = 9.5f;
 
     if (is_listen) {
-        l_tip_x = l_base_x - 2.0f; l_tip_y = l_base_y - 19.0f;
-        r_tip_x = r_base_x + 2.0f; r_tip_y = r_base_y - 19.0f;
+        ang_back = -1.10f;
+        ang_front = -0.96f;
+        ear_len = 24.0f;
     } else if (is_happy) {
-        float flap = sinf(t * 14.0f) * 3.5f;
-        l_tip_x = l_base_x - 7.0f - flap; l_tip_y = l_base_y - 15.0f;
-        r_tip_x = r_base_x + 7.0f + flap; r_tip_y = r_base_y - 15.0f;
+        float wag = sinf(t * 14.0f) * 0.18f;
+        ang_back = -0.82f - wag;
+        ang_front = -0.68f + wag;
     } else if (is_think) {
-        l_tip_x = l_base_x - 13.0f; l_tip_y = l_base_y - 9.0f;
-        r_tip_x = r_base_x + 2.0f;  r_tip_y = r_base_y - 18.0f;
+        ang_back = -1.18f;
+        ang_front = -0.45f;
     } else if (is_sleep) {
-        l_tip_x = l_base_x - 15.0f; l_tip_y = l_base_y + 2.0f;
-        r_tip_x = r_base_x + 15.0f; r_tip_y = r_base_y + 2.0f;
+        ang_back = -0.32f;
+        ang_front = -0.18f;
     } else if (is_angry) {
-        l_tip_x = l_base_x - 14.0f; l_tip_y = l_base_y - 6.0f;
-        r_tip_x = r_base_x + 14.0f; r_tip_y = r_base_y - 6.0f;
+        ang_back = -0.20f;
+        ang_front = -0.15f;
     } else if (is_speak) {
-        float bob = sinf(t * 12.0f) * 2.5f;
-        l_tip_x = l_base_x - 4.0f - bob; l_tip_y = l_base_y - 16.0f;
-        r_tip_x = r_base_x + 4.0f + bob; r_tip_y = r_base_y - 16.0f;
+        float bob = sinf(t * 12.0f) * 0.12f;
+        ang_back = -0.80f - bob;
+        ang_front = -0.72f + bob;
     }
 
-    // Outer ears + dark inner cutouts
-    fill_ear(fb, l_base_x, l_base_y, l_tip_x, l_tip_y, 4.4f, true);
-    fill_ear(fb, r_base_x, r_base_y, r_tip_x, r_tip_y, 4.4f, true);
-    fill_ear(fb, l_base_x + (l_tip_x - l_base_x) * 0.25f, l_base_y + (l_tip_y - l_base_y) * 0.25f,
-                 l_base_x + (l_tip_x - l_base_x) * 0.80f, l_base_y + (l_tip_y - l_base_y) * 0.80f, 1.7f, false);
-    fill_ear(fb, r_base_x + (r_tip_x - r_base_x) * 0.25f, r_base_y + (r_tip_y - r_base_y) * 0.25f,
-                 r_base_x + (r_tip_x - r_base_x) * 0.80f, r_base_y + (r_tip_y - r_base_y) * 0.80f, 1.7f, false);
+    // 1) Back origami ear (upper-left of the pair, behind the head)
+    draw_origami_ear(fb, hx + 2.0f, hy - 11.0f, ear_len, ear_wid, ang_back);
 
-    // Rounded rabbit head + cute cheeks
-    fill_ellipse(fb, cx, cy, 19.5f, 13.5f, true);
-    fill_ellipse(fb, cx - 10.0f, cy + 4.0f, 10.5f, 8.5f, true);
-    fill_ellipse(fb, cx + 10.0f, cy + 4.0f, 10.5f, 8.5f, true);
+    // 2) Chubby rounded isometric 3D cube-head (facing down-left, matching the r1 mascot!)
+    // Softly chamfered 12-vertex rounded hexagon for that smooth pillowy r1 look
+    float head_x[12] = {
+        hx - 15.0f, hx - 13.0f, hx - 3.0f,  hx + 2.0f,
+        hx + 13.0f, hx + 15.0f, hx + 15.0f, hx + 13.0f,
+        hx + 3.0f,  hx - 2.0f,  hx - 13.0f, hx - 15.0f
+    };
+    float head_y[12] = {
+        hy - 3.0f,  hy - 6.5f,  hy - 12.0f, hy - 12.0f,
+        hy - 6.5f,  hy - 3.0f,  hy + 4.5f,  hy + 7.5f,
+        hy + 12.5f, hy + 12.5f, hy + 7.5f,  hy + 4.5f
+    };
+    fill_poly(fb, head_x, head_y, 12, true);
 
-    // Face features (dark cutouts inside bright silhouette)
-    float fx = cx + gx * 0.55f;
-    float fy = cy + gy * 0.45f;
-    int el_x = (int)(fx - 7.5f);
-    int er_x = (int)(fx + 7.5f);
-    int ey   = (int)(fy - 1.0f);
+    // 3) Front origami ear (lower-right of the pair, overlapping head with crisp dark border!)
+    draw_origami_ear(fb, hx + 11.0f, hy - 6.0f, ear_len, ear_wid, ang_front);
+
+    // 4) Minimal front-left isometric face: 2 dark dot eyes + cute 'x' nose/mouth!
+    int el_x = (int)roundf(hx - 12.0f + gx * 0.25f);
+    int el_y = (int)roundf(hy + 1.5f  + gy * 0.20f);
+    int er_x = (int)roundf(hx - 2.0f  + gx * 0.25f);
+    int er_y = (int)roundf(hy + 6.0f  + gy * 0.20f);
+    int nx   = (int)roundf(hx - 7.5f  + gx * 0.25f);
+    int ny   = (int)roundf(hy + 4.5f  + gy * 0.20f);
 
     if (ctx->blinking) {
-        if (!ctx->wink_right) fill_rect(fb, el_x - 3, ey, 7, 2, false);
-        else fill_ellipse(fb, (float)el_x, (float)ey, 3.0f, 3.6f, false);
-        fill_rect(fb, er_x - 3, ey, 7, 2, false);
+        if (!ctx->wink_right) fill_rect(fb, el_x - 1, el_y, 3, 1, false);
+        else fill_rect(fb, el_x - 1, el_y - 1, 2, 2, false);
+        fill_rect(fb, er_x - 1, er_y, 3, 1, false);
     } else if (is_happy) {
-        for (int dx = -3; dx <= 3; dx++) {
-            int arc = (dx * dx) / 3;
-            px(fb, el_x + dx, ey - 2 + arc, false);
-            px(fb, el_x + dx, ey - 1 + arc, false);
-            px(fb, er_x + dx, ey - 2 + arc, false);
-            px(fb, er_x + dx, ey - 1 + arc, false);
-        }
+        // Cute ^ ^ eyes
+        px(fb, el_x - 1, el_y, false); px(fb, el_x, el_y - 1, false); px(fb, el_x + 1, el_y, false);
+        px(fb, er_x - 1, er_y, false); px(fb, er_x, er_y - 1, false); px(fb, er_x + 1, er_y, false);
     } else if (is_listen) {
-        fill_ellipse(fb, (float)el_x, (float)ey, 3.6f, 4.4f, false);
-        fill_ellipse(fb, (float)er_x, (float)ey, 3.6f, 4.4f, false);
-        px(fb, el_x - 1, ey - 2, true);
-        px(fb, er_x - 1, ey - 2, true);
-    } else if (is_sleep) {
-        for (int dx = -3; dx <= 3; dx++) {
-            int arc = (dx * dx) / 4;
-            px(fb, el_x + dx, ey + 1 - arc, false);
-            px(fb, er_x + dx, ey + 1 - arc, false);
-        }
-    } else if (is_tool) {
-        fill_rect(fb, el_x - 3, ey - 1, 7, 2, false);
-        fill_rect(fb, er_x - 3, ey - 1, 7, 2, false);
+        // Slightly wider alert eyes
+        fill_rect(fb, el_x - 1, el_y - 1, 3, 3, false);
+        fill_rect(fb, er_x - 1, er_y - 1, 3, 3, false);
+    } else if (is_sleep || is_tool) {
+        fill_rect(fb, el_x - 1, el_y, 3, 1, false);
+        fill_rect(fb, er_x - 1, er_y, 3, 1, false);
     } else if (is_angry) {
-        fill_ellipse(fb, (float)el_x, (float)ey + 1.0f, 3.0f, 2.8f, false);
-        fill_ellipse(fb, (float)er_x, (float)ey + 1.0f, 3.0f, 2.8f, false);
-        for (int dx = -3; dx <= 3; dx++) {
-            px(fb, el_x + dx, ey - 3 + (dx + 3) / 2, true);
-            px(fb, el_x + dx, ey - 2 + (dx + 3) / 2, true);
-            px(fb, er_x + dx, ey - 3 + (3 - dx) / 2, true);
-            px(fb, er_x + dx, ey - 2 + (3 - dx) / 2, true);
-        }
+        fill_rect(fb, el_x - 1, el_y, 2, 2, false);
+        fill_rect(fb, er_x - 1, er_y, 2, 2, false);
+        px(fb, el_x - 1, el_y - 2, false); px(fb, el_x, el_y - 1, false);
+        px(fb, er_x + 1, er_y - 2, false); px(fb, er_x, er_y - 1, false);
     } else {
-        fill_ellipse(fb, (float)el_x, (float)ey, 2.9f, 3.7f, false);
-        fill_ellipse(fb, (float)er_x, (float)ey, 2.9f, 3.7f, false);
-        px(fb, el_x - 1, ey - 1, true);
-        px(fb, er_x - 1, ey - 1, true);
+        // Iconic tiny dark dot eyes (exact rabbit r1 look!)
+        fill_rect(fb, el_x - 1, el_y - 1, 2, 2, false);
+        fill_rect(fb, er_x - 1, er_y - 1, 2, 2, false);
     }
 
-    // Cute twitching nose & mouth
-    int nx = (int)fx;
-    int ny = (int)(fy + 4.0f);
-    px(fb, nx - 1, ny, false);
-    px(fb, nx,     ny, false);
-    px(fb, nx + 1, ny, false);
-    px(fb, nx,     ny + 1, false);
-
+    // Iconic tiny 'x' nose/mouth (animates to 'o' when speaking)
     if (is_speak && ((now_ms / 110) & 1)) {
-        fill_rect(fb, nx - 2, ny + 3, 5, 2, false);
-    } else if (is_happy) {
-        px(fb, nx - 2, ny + 2, false);
-        px(fb, nx - 1, ny + 3, false);
-        px(fb, nx + 1, ny + 3, false);
-        px(fb, nx + 2, ny + 2, false);
+        draw_rect(fb, nx - 1, ny - 1, 3, 3, false);
+    } else {
+        px(fb, nx - 1, ny - 1, false);
+        px(fb, nx + 1, ny - 1, false);
+        px(fb, nx,     ny,     false);
+        px(fb, nx - 1, ny + 1, false);
+        px(fb, nx + 1, ny + 1, false);
     }
 
     // Active agent badge in bottom-left corner
@@ -435,7 +518,7 @@ static void draw_voice_ai_card(uint8_t *fb, int64_t now_ms, const r1_frame_ctx_t
         int bar_y = 18 + (40 - bar_h) * scroll / (n_lines - 4);
         fill_rect(fb, 125, bar_y, 2, bar_h, true);
     }
-    draw_text(fb, 2, 57, "PTT:TALK  HOLD D4:->", true);
+    draw_text(fb, 2, 57, "L/R:CARD  PTT:TALK", true);
 }
 
 // ---------- Card 3: AGENTS HUB (OpenClaw / Hermes / Gemini / Local) ----------
@@ -457,7 +540,7 @@ static void draw_agents_card(uint8_t *fb, const r1_frame_ctx_t *ctx)
             draw_text(fb, 16, y, names[i], true);
         }
     }
-    draw_text(fb, 2, 57, "BTN:NEXT  HOLD D4:->", true);
+    draw_text(fb, 2, 57, "L/R:CARD  HOLD R:SEL", true);
 }
 
 // ---------- Card 4: SYSTEM TELEMETRY ----------
