@@ -538,9 +538,15 @@ static void jarvis_handle_line_reply(char *line, jarvis_ctrl_t *ctrl, int64_t no
             i += run;
         }
         line_out[pos++] = '\n';
+        if (reply_buf && reply_len > 0) {
+            size_t copy = (pos < reply_len - 1) ? pos : (reply_len - 1);
+            memcpy(reply_buf, line_out, copy);
+            reply_buf[copy] = '\0';
+        } else {
 #if JARVIS_SERIAL_ENABLE
-        uart_write_bytes(JARVIS_UART_PORT, line_out, pos);
+            uart_write_bytes(JARVIS_UART_PORT, line_out, pos);
 #endif
+        }
     } else if (strncmp(cmd, "MEM_RES ", 8) == 0) {
 #if WIFI_BRIDGE_ENABLE
         ai_agent_on_usb_mem_response(cmd + 8);

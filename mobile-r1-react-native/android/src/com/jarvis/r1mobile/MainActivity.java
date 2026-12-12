@@ -30,6 +30,8 @@ import android.webkit.WebViewClient;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Set;
@@ -43,6 +45,7 @@ public class MainActivity extends Activity {
     private volatile boolean btConnected = false;
     private volatile String btName = "";
     private volatile String btMac = "";
+    private volatile String lastBtFb = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -197,7 +200,23 @@ public class MainActivity extends Activity {
                     btConnected = true;
                     btName = dev.getName() != null ? dev.getName() : mac;
                     btMac = mac;
+                    lastBtFb = "";
                     notifyJsBtStatus("");
+                    // Background reader thread for J:FB RLE framebuffer frames & replies over SPP
+                    final BluetoothSocket readerSock = sock;
+                    new Thread(() -> {
+                        try {
+                            BufferedReader br = new BufferedReader(
+                                new InputStreamReader(readerSock.getInputStream(), StandardCharsets.UTF_8)
+                            );
+                            String line;
+                            while (btConnected && (line = br.readLine()) != null) {
+                                if (line.startsWith("J:FB ")) {
+                                    lastBtFb = line.substring(5).trim();
+                                }
+                            }
+                        } catch (Throwable ignored) {}
+                    }).start();
                 } catch (Exception e) {
                     closeBt();
                     notifyJsBtStatus("BT connect failed: " + e.getMessage());
@@ -226,6 +245,11 @@ public class MainActivity extends Activity {
                 notifyJsBtStatus("BT link lost");
                 return false;
             }
+        }
+
+        @JavascriptInterface
+        public String getLastFb() {
+            return lastBtFb != null ? lastBtFb : "";
         }
     }
 

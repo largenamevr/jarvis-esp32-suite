@@ -89,6 +89,48 @@ export async function esp32Cmd(esp32Url, cmd) {
   }
 }
 
+export function decodeRleFbHex(hex) {
+  if (!hex || hex.length < 4) return null;
+  const out = new Uint8Array(1024);
+  let pos = 0;
+  for (let i = 0; i + 3 < hex.length && pos < 1024; i += 4) {
+    const run = parseInt(hex.slice(i, i + 2), 16);
+    const val = parseInt(hex.slice(i + 2, i + 4), 16);
+    if (Number.isNaN(run) || Number.isNaN(val)) break;
+    for (let r = 0; r < run && pos < 1024; r++) {
+      out[pos++] = val;
+    }
+  }
+  return pos > 0 ? out : null;
+}
+
+export async function esp32FetchFb(esp32Url) {
+  // 1. Prefer Bluetooth SPP live OLED mirror when connected (works 100% offline!)
+  try {
+    const st = btGetStatus();
+    if (st.connected && window.JarvisBT && typeof window.JarvisBT.send === 'function') {
+      window.JarvisBT.send('J:FB');
+      if (typeof window.JarvisBT.getLastFb === 'function') {
+        const hex = String(window.JarvisBT.getLastFb() || '');
+        const fb = decodeRleFbHex(hex);
+        if (fb) return { fb, transport: 'bluetooth' };
+      }
+      return { fb: null, transport: 'bluetooth' };
+    }
+  } catch {}
+
+  // 2. Fallback to Wi-Fi /api/fb raw 1024-byte SSD1306 framebuffer
+  const base = normalizeBaseUrl(esp32Url);
+  if (!base) return { fb: null, transport: 'offline' };
+  try {
+    const res = await fetchWithTimeout(`${base}/api/fb`, {}, 1500);
+    if (!res.ok) return { fb: null, transport: 'offline' };
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (buf.length === 1024) return { fb: buf, transport: 'wifi' };
+  } catch {}
+  return { fb: null, transport: 'offline' };
+}
+
 export async function esp32Status(esp32Url) {
   const bt = btGetStatus();
   if (bt.connected) {

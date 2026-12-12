@@ -15,6 +15,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import RabbitBuddy from './src/components/RabbitBuddy';
+import OledMirror from './src/components/OledMirror';
 import { AGENTS, COLORS } from './src/theme';
 import {
   btConnect,
@@ -271,7 +272,7 @@ export default function App() {
                     onPress={() => switchBuddy('rabbit')}
                     style={[styles.miniBtn, buddy === 'rabbit' && styles.miniBtnActive]}
                   >
-                    <Text style={styles.miniBtnText}>R1 RABBIT</Text>
+                    <Text style={styles.miniBtnText}>R1</Text>
                   </Pressable>
                   <Pressable
                     onPress={() => switchBuddy('cozmo')}
@@ -279,15 +280,25 @@ export default function App() {
                   >
                     <Text style={styles.miniBtnText}>COZMO</Text>
                   </Pressable>
+                  <Pressable
+                    onPress={() => setBuddy('mirror')}
+                    style={[styles.miniBtn, buddy === 'mirror' && styles.miniBtnActive]}
+                  >
+                    <Text style={styles.miniBtnText}>OLED</Text>
+                  </Pressable>
                 </View>
               </View>
 
-              <RabbitBuddy
-                buddy={buddy}
-                mood={mood}
-                accentColor={activeAgent.color}
-                onPet={handlePet}
-              />
+              {buddy === 'mirror' ? (
+                <OledMirror esp32Url={esp32Url} accentColor={activeAgent.color} />
+              ) : (
+                <RabbitBuddy
+                  buddy={buddy}
+                  mood={mood}
+                  accentColor={activeAgent.color}
+                  onPet={handlePet}
+                />
+              )}
             </View>
 
             <Text style={styles.sectionLabel}>EXPRESSIONS</Text>

@@ -338,7 +338,8 @@ static void spp_event_cb(esp_spp_cb_event_t event, esp_spp_cb_param_t *param)
                 if (c == '\r' || c == '\n') {
                     if (s_spp_rx_len > 0) {
                         s_spp_rx_buf[s_spp_rx_len] = '\0';
-                        char rep[128] = "J:OK\n";
+                        static char rep[1024];
+                        strcpy(rep, "J:OK\n");
                         if (s_bt_cmd_cb) {
                             s_bt_cmd_cb(s_spp_rx_buf, rep, sizeof(rep));
                         }
