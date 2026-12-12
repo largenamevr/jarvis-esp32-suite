@@ -48,6 +48,14 @@ export const AGENTS = [
     defaultModel: 'hermes-agent',
   },
   {
+    id: 'litellm',
+    name: 'LITELLM',
+    subtitle: 'LiteLLM Phone Controller',
+    color: COLORS.amber,
+    defaultUrl: 'http://127.0.0.1:4000/v1/chat/completions',
+    defaultModel: 'gpt-4o-mini',
+  },
+  {
     id: 'local',
     name: 'LOCAL AI',
     subtitle: 'Offline llama.cpp LAN',

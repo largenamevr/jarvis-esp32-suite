@@ -5,9 +5,56 @@ export function normalizeBaseUrl(raw) {
   return s;
 }
 
+export function btGetStatus() {
+  try {
+    if (typeof window !== 'undefined' && window.JarvisBT?.status) {
+      return JSON.parse(window.JarvisBT.status());
+    }
+  } catch {}
+  return { available: false, connected: false, name: '', mac: '' };
+}
+
+export function btListPaired() {
+  try {
+    if (typeof window !== 'undefined' && window.JarvisBT?.listPaired) {
+      return JSON.parse(window.JarvisBT.listPaired());
+    }
+  } catch {}
+  return [];
+}
+
+export function btConnect(mac) {
+  try {
+    if (typeof window !== 'undefined' && window.JarvisBT?.connect) {
+      window.JarvisBT.connect(mac);
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+export function btDisconnect() {
+  try {
+    if (typeof window !== 'undefined' && window.JarvisBT?.disconnect) {
+      window.JarvisBT.disconnect();
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
 export async function esp32Cmd(esp32Url, cmd) {
+  // Prefer direct Bluetooth SPP when connected on Android (works 100% offline, no Wi-Fi needed!)
+  try {
+    const st = btGetStatus();
+    if (st.connected && window.JarvisBT?.send) {
+      const ok = window.JarvisBT.send(cmd);
+      if (ok) return { ok: true, transport: 'bluetooth' };
+    }
+  } catch {}
+
   const base = normalizeBaseUrl(esp32Url);
-  if (!base) return { ok: false, error: 'No ESP32 URL' };
+  if (!base) return { ok: false, error: 'No ESP32 BT or Wi-Fi connection' };
   try {
     const res = await fetch(`${base}/api/cmd`, {
       method: 'POST',
@@ -21,21 +68,29 @@ export async function esp32Cmd(esp32Url, cmd) {
 }
 
 export async function esp32Status(esp32Url) {
+  const bt = btGetStatus();
+  if (bt.connected) {
+    return { connected: true, transport: 'bluetooth', ip: `BT: ${bt.name || bt.mac}` };
+  }
   const base = normalizeBaseUrl(esp32Url);
   if (!base) return { connected: false };
   try {
     const res = await fetch(`${base}/api/status`);
     if (!res.ok) return { connected: false };
     const data = await res.json();
-    return { connected: true, ...data };
+    return { connected: true, transport: 'wifi', ...data };
   } catch {
     return { connected: false };
   }
 }
 
 export async function esp32SetBackend(esp32Url, backend, apiUrl, model, apiKey) {
+  const bt = btGetStatus();
+  if (bt.connected && window.JarvisBT?.send) {
+    window.JarvisBT.send(`J:BACKEND ${backend}`);
+  }
   const base = normalizeBaseUrl(esp32Url);
-  if (!base) return { ok: false };
+  if (!base) return { ok: bt.connected };
   try {
     const payload = { backend };
     if (apiUrl) payload.api_url = apiUrl;
@@ -48,8 +103,83 @@ export async function esp32SetBackend(esp32Url, backend, apiUrl, model, apiKey) 
     });
     return await res.json();
   } catch (err) {
-    return { ok: false, error: err.message };
+    return { ok: bt.connected, error: err.message };
   }
+}
+
+const PHONE_TOOLS = [
+  {
+    type: 'function',
+    function: {
+      name: 'phone_open_app',
+      description: 'Open an installed Android app on the user phone by name or package (e.g. youtube, spotify, settings, camera).',
+      parameters: { type: 'object', properties: { app: { type: 'string' } }, required: ['app'] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'phone_open_url',
+      description: 'Open a website URL in the phone browser.',
+      parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'phone_set_volume',
+      description: 'Set phone media volume percentage (0 to 100).',
+      parameters: { type: 'object', properties: { percent: { type: 'integer' } }, required: ['percent'] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'phone_media_toggle',
+      description: 'Play or pause music/media on the phone.',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'phone_flashlight',
+      description: 'Turn the phone camera flashlight on or off.',
+      parameters: { type: 'object', properties: { on: { type: 'boolean' } }, required: ['on'] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'phone_info',
+      description: 'Get phone battery percentage, media volume, and Android model.',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'esp32_cmd',
+      description: 'Send a command to the connected ESP32 R1 Rabbit over Bluetooth or Wi-Fi (e.g. J:STATE happy, J:BUDDY rabbit, J:CARD 0, J:TEXT hi).',
+      parameters: { type: 'object', properties: { cmd: { type: 'string' } }, required: ['cmd'] },
+    },
+  },
+];
+
+async function execPhoneTool(name, args, esp32Url) {
+  const p = typeof window !== 'undefined' ? window.JarvisPhone : null;
+  if (name === 'esp32_cmd') {
+    const r = await esp32Cmd(esp32Url, String(args?.cmd || 'J:PING'));
+    return JSON.stringify(r);
+  }
+  if (!p) return 'Phone native bridge unavailable (not running inside Android APK).';
+  if (name === 'phone_open_app') return p.openApp(String(args?.app || ''));
+  if (name === 'phone_open_url') return p.openUrl(String(args?.url || ''));
+  if (name === 'phone_set_volume') return p.setVolume(Number(args?.percent ?? 50));
+  if (name === 'phone_media_toggle') return p.mediaToggle();
+  if (name === 'phone_flashlight') return p.setFlashlight(Boolean(args?.on));
+  if (name === 'phone_info') return p.getPhoneInfo();
+  return 'Unknown tool';
 }
 
 export async function sendAgentChat({ esp32Url, apiUrl, model, apiKey, messages, useEsp32Device }) {
@@ -68,27 +198,51 @@ export async function sendAgentChat({ esp32Url, apiUrl, model, apiKey, messages,
   const headers = { 'Content-Type': 'application/json' };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
-  const res = await fetch(apiUrl, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model,
-      messages: [
-        {
-          role: 'system',
-          content:
-            'You are Jarvis R1, a friendly AI companion paired with an ESP32 OLED rabbit buddy. Keep replies concise and helpful.',
-        },
-        ...messages.slice(-10),
-      ],
-      max_tokens: 300,
-    }),
-  });
+  const convo = [
+    {
+      role: 'system',
+      content:
+        'You are Jarvis R1 running on the user Android phone (powered by LiteLLM / Gemini / OpenClaw / Hermes) and paired over Bluetooth with an ESP32 OLED rabbit buddy. Use your phone_* and esp32_cmd tools whenever the user asks to control their phone or ESP32. Keep replies concise.',
+    },
+    ...messages.slice(-10),
+  ];
 
-  if (!res.ok) {
-    const txt = await res.text().catch(() => '');
-    throw new Error(`HTTP ${res.status}: ${txt.slice(0, 120)}`);
+  for (let round = 0; round < 4; round++) {
+    const res = await fetch(apiUrl, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        messages: convo,
+        tools: PHONE_TOOLS,
+        tool_choice: 'auto',
+        max_tokens: 300,
+      }),
+    });
+
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      throw new Error(`HTTP ${res.status}: ${txt.slice(0, 120)}`);
+    }
+    const data = await res.json();
+    const msg = data?.choices?.[0]?.message;
+    if (!msg) return 'Empty response.';
+
+    if (Array.isArray(msg.tool_calls) && msg.tool_calls.length > 0) {
+      convo.push(msg);
+      for (const tc of msg.tool_calls) {
+        let parsedArgs = {};
+        try { parsedArgs = JSON.parse(tc.function?.arguments || '{}'); } catch {}
+        const result = await execPhoneTool(tc.function?.name, parsedArgs, esp32Url);
+        convo.push({
+          role: 'tool',
+          tool_call_id: tc.id || 'call_1',
+          content: String(result),
+        });
+      }
+      continue;
+    }
+    return msg.content?.trim() || 'Done.';
   }
-  const data = await res.json();
-  return data?.choices?.[0]?.message?.content?.trim() || 'Empty response.';
+  return 'Completed actions.';
 }

@@ -1343,8 +1343,8 @@ static void oled_main_task(void *arg)
     web_ui_start(web_cmd_callback, web_snapshot_callback, web_fb_callback);
 #endif
 
-    // Initialize Classic Bluetooth A2DP Headphones alongside Wi-Fi (coexistence)
-    bt_audio_init();
+    // Initialize Classic Bluetooth (A2DP Headphones + SPP Phone Control) alongside Wi-Fi
+    bt_audio_init(web_cmd_callback);
 
 #if BUTTON_ENABLE
     button_state_t button;

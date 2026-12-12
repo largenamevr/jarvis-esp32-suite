@@ -26,7 +26,10 @@ typedef struct {
     bt_audio_dev_t devices[BT_AUDIO_MAX_DEVICES];
 } bt_audio_status_t;
 
-void bt_audio_init(void);
+typedef void (*bt_cmd_cb_t)(const char *line, char *reply_buf, size_t reply_len);
+
+void bt_audio_init(bt_cmd_cb_t cmd_cb);
+bool bt_spp_is_connected(void);
 bool bt_audio_start_scan(void);
 void bt_audio_stop_scan(void);
 bool bt_audio_connect_mac(const char *mac_str, const char *opt_name);

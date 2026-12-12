@@ -16,7 +16,16 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StatusBar } from 'expo-status-bar';
 import RabbitBuddy from './src/components/RabbitBuddy';
 import { AGENTS, COLORS } from './src/theme';
-import { esp32Cmd, esp32SetBackend, esp32Status, sendAgentChat } from './src/services/jarvisApi';
+import {
+  btConnect,
+  btDisconnect,
+  btGetStatus,
+  btListPaired,
+  esp32Cmd,
+  esp32SetBackend,
+  esp32Status,
+  sendAgentChat,
+} from './src/services/jarvisApi';
 
 const STORAGE_KEY = 'jarvis_r1_mobile_cfg_v1';
 const CARD_TITLES = ['JARVIS R1', 'VOICE // AI', 'AGENTS HUB', 'SYSTEM'];
@@ -45,8 +54,11 @@ export default function App() {
   const [apiKey, setApiKey] = useState('');
   const [useEsp32Device, setUseEsp32Device] = useState(false);
 
-  // Live ESP32 status
+  // Live ESP32 & Bluetooth status
   const [status, setStatus] = useState({ connected: false });
+  const [btState, setBtState] = useState({ available: false, connected: false, name: '', mac: '' });
+  const [btPaired, setBtPaired] = useState([]);
+  const [flashOn, setFlashOn] = useState(false);
 
   // Chat state
   const [messages, setMessages] = useState([
@@ -94,8 +106,18 @@ export default function App() {
     })();
   }, []);
 
-  // Poll ESP32 status
+  // Poll ESP32 status & listen for native Android Bluetooth SPP events
   useEffect(() => {
+    setBtState(btGetStatus());
+    setBtPaired(btListPaired());
+    if (typeof window !== 'undefined') {
+      window.__onJarvisBtStatus = (st) => {
+        setBtState(st || { available: true, connected: false });
+        if (st?.error) showToast(st.error);
+        else if (st?.connected) showToast(`BT Connected: ${st.name || st.mac}`);
+        else showToast('Bluetooth disconnected');
+      };
+    }
     let alive = true;
     const poll = async () => {
       const st = await esp32Status(esp32Url);
@@ -294,10 +316,27 @@ export default function App() {
                 <Text style={styles.actionBtnText}>WINK</Text>
               </Pressable>
               <Pressable
-                style={[styles.actionBtn, { borderColor: COLORS.orange }]}
-                onPress={() => setCard(1)}
+                style={[styles.actionBtn, { borderColor: btState.connected ? COLORS.green : COLORS.orange }]}
+                onPress={() => {
+                  if (btState.connected) {
+                    btDisconnect();
+                  } else {
+                    const list = btListPaired();
+                    setBtPaired(list);
+                    const jarvis = list.find((d) => /jarvis|esp32/i.test(d.name || ''));
+                    if (jarvis) {
+                      btConnect(jarvis.mac);
+                      showToast(`Connecting ${jarvis.name}...`);
+                    } else {
+                      setCard(3);
+                      showToast('Pair JARVIS-R1 in Android Bluetooth, then tap it here');
+                    }
+                  }
+                }}
               >
-                <Text style={[styles.actionBtnText, { color: COLORS.orange }]}>TALK</Text>
+                <Text style={[styles.actionBtnText, { color: btState.connected ? COLORS.green : COLORS.orange }]}>
+                  {btState.connected ? 'BT ON' : 'BT LINK'}
+                </Text>
               </Pressable>
             </View>
           </ScrollView>
@@ -444,7 +483,78 @@ export default function App() {
 
         {card === 3 && (
           <ScrollView contentContainerStyle={styles.cardPad}>
-            <Text style={styles.sectionLabel}>ESP32 TELEMETRY</Text>
+            <Text style={styles.sectionLabel}>BLUETOOTH ESP32 CONTROL (SPP)</Text>
+            <View style={styles.formCard}>
+              <Text style={styles.teleLine}>
+                BT LINK: {btState.connected ? `CONNECTED (${btState.name || btState.mac})` : 'DISCONNECTED'}
+              </Text>
+              <View style={[styles.rowGap, { marginTop: 6, marginBottom: 8 }]}>
+                <Pressable
+                  style={styles.actionBtn}
+                  onPress={() => {
+                    const list = btListPaired();
+                    setBtPaired(list);
+                    showToast(`Found ${list.length} paired BT devices`);
+                  }}
+                >
+                  <Text style={styles.actionBtnText}>REFRESH PAIRED</Text>
+                </Pressable>
+                {btState.connected && (
+                  <Pressable
+                    style={[styles.actionBtn, { borderColor: COLORS.red }]}
+                    onPress={() => btDisconnect()}
+                  >
+                    <Text style={[styles.actionBtnText, { color: COLORS.red }]}>DISCONNECT</Text>
+                  </Pressable>
+                )}
+              </View>
+              {btPaired.map((d) => (
+                <Pressable
+                  key={d.mac}
+                  style={[styles.moodBtn, { marginBottom: 6 }]}
+                  onPress={() => {
+                    btConnect(d.mac);
+                    showToast(`Connecting ${d.name}...`);
+                  }}
+                >
+                  <Text style={styles.moodText}>
+                    {d.name} ({d.mac})
+                  </Text>
+                </Pressable>
+              ))}
+              {btPaired.length === 0 && (
+                <Text style={styles.agentSub}>Pair "JARVIS-R1" in Android Bluetooth Settings, then tap Refresh.</Text>
+              )}
+            </View>
+
+            <Text style={[styles.sectionLabel, { marginTop: 14 }]}>PHONE CONTROL (LITELLM TOOLS)</Text>
+            <View style={styles.moodGrid}>
+              <Pressable
+                style={[styles.moodBtn, flashOn && { borderColor: COLORS.amber }]}
+                onPress={() => {
+                  const next = !flashOn;
+                  setFlashOn(next);
+                  const res = window.JarvisPhone?.setFlashlight?.(next) || 'Android APK only';
+                  showToast(res);
+                }}
+              >
+                <Text style={styles.moodText}>{flashOn ? 'Flashlight OFF' : 'Flashlight ON'}</Text>
+              </Pressable>
+              <Pressable
+                style={styles.moodBtn}
+                onPress={() => showToast(window.JarvisPhone?.mediaToggle?.() || 'Android APK only')}
+              >
+                <Text style={styles.moodText}>Media Play/Pause</Text>
+              </Pressable>
+              <Pressable
+                style={styles.moodBtn}
+                onPress={() => showToast(window.JarvisPhone?.getPhoneInfo?.() || 'Android APK only')}
+              >
+                <Text style={styles.moodText}>Phone Info</Text>
+              </Pressable>
+            </View>
+
+            <Text style={[styles.sectionLabel, { marginTop: 14 }]}>ESP32 TELEMETRY</Text>
             <View style={styles.formCard}>
               <Text style={styles.teleLine}>STATUS: {status.connected ? 'CONNECTED' : 'OFFLINE'}</Text>
               <Text style={styles.teleLine}>IP: {status.ip || esp32Url}</Text>

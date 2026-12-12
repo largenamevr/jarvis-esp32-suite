@@ -11,6 +11,7 @@
 #include "esp_bt_device.h"
 #include "esp_bt_main.h"
 #include "esp_gap_bt_api.h"
+#include "esp_spp_api.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -21,6 +22,10 @@ static const char *TAG = "bt_audio";
 
 static SemaphoreHandle_t s_bt_lock = NULL;
 static bt_audio_status_t s_st;
+static bt_cmd_cb_t s_bt_cmd_cb = NULL;
+static uint32_t s_spp_handle = 0;
+static char s_spp_rx_buf[384];
+static size_t s_spp_rx_len = 0;
 static uint8_t s_target_bda[6] = {0};
 static bool s_has_saved_bda = false;
 static uint8_t s_saved_bda[6] = {0};
@@ -301,8 +306,73 @@ static void gap_event_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *par
     }
 }
 
-void bt_audio_init(void)
+static void spp_event_cb(esp_spp_cb_event_t event, esp_spp_cb_param_t *param)
 {
+    switch (event) {
+        case ESP_SPP_INIT_EVT:
+            if (param->init.status == ESP_SPP_SUCCESS) {
+                esp_spp_start_srv(ESP_SPP_SEC_NONE, ESP_SPP_ROLE_SLAVE, 0, "JARVIS_R1_SPP");
+            }
+            break;
+        case ESP_SPP_START_EVT:
+            ESP_LOGI(TAG, "Bluetooth SPP control server started (JARVIS-R1)");
+            break;
+        case ESP_SPP_SRV_OPEN_EVT:
+            s_spp_handle = param->srv_open.handle;
+            s_spp_rx_len = 0;
+            ESP_LOGI(TAG, "Phone connected via Bluetooth SPP (handle=%lu)", (unsigned long)s_spp_handle);
+            esp_spp_write(s_spp_handle, 20, (uint8_t *)"J:HELLO JARVIS-R1\n");
+            break;
+        case ESP_SPP_CLOSE_EVT:
+            if (s_spp_handle == param->close.handle) {
+                s_spp_handle = 0;
+                s_spp_rx_len = 0;
+            }
+            ESP_LOGI(TAG, "Phone disconnected from Bluetooth SPP");
+            break;
+        case ESP_SPP_DATA_IND_EVT: {
+            const uint8_t *d = param->data_ind.data;
+            uint16_t len = param->data_ind.len;
+            for (uint16_t i = 0; i < len; i++) {
+                char c = (char)d[i];
+                if (c == '\r' || c == '\n') {
+                    if (s_spp_rx_len > 0) {
+                        s_spp_rx_buf[s_spp_rx_len] = '\0';
+                        char rep[128] = "J:OK\n";
+                        if (s_bt_cmd_cb) {
+                            s_bt_cmd_cb(s_spp_rx_buf, rep, sizeof(rep));
+                        }
+                        if (s_spp_handle && rep[0]) {
+                            size_t rlen = strlen(rep);
+                            if (rep[rlen - 1] != '\n' && rlen + 1 < sizeof(rep)) {
+                                rep[rlen++] = '\n';
+                                rep[rlen] = '\0';
+                            }
+                            esp_spp_write(s_spp_handle, (int)rlen, (uint8_t *)rep);
+                        }
+                        s_spp_rx_len = 0;
+                    }
+                } else if (s_spp_rx_len + 1 < sizeof(s_spp_rx_buf)) {
+                    s_spp_rx_buf[s_spp_rx_len++] = c;
+                } else {
+                    s_spp_rx_len = 0;
+                }
+            }
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+bool bt_spp_is_connected(void)
+{
+    return s_spp_handle != 0;
+}
+
+void bt_audio_init(bt_cmd_cb_t cmd_cb)
+{
+    s_bt_cmd_cb = cmd_cb;
     memset(&s_st, 0, sizeof(s_st));
     s_bt_lock = xSemaphoreCreateMutex();
     load_headset_nvs();
@@ -342,6 +412,16 @@ void bt_audio_init(void)
     esp_a2d_register_callback(a2d_event_cb);
     esp_a2d_source_register_data_callback(a2d_data_cb);
     esp_a2d_source_init();
+
+    // Also start Classic BT SPP server so the Android JARVIS R1 app can control ESP32 over Bluetooth!
+    esp_spp_register_callback(spp_event_cb);
+    esp_spp_cfg_t spp_cfg = {
+        .mode = ESP_SPP_MODE_CB,
+        .enable_l2cap_ertm = true,
+        .tx_buffer_size = 0,
+    };
+    esp_spp_enhanced_init(&spp_cfg);
+
     esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_GENERAL_DISCOVERABLE);
 
     s_st.initialized = true;
