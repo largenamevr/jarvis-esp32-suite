@@ -70,6 +70,7 @@ textarea {
 .led {
   width: 10px;
   height: 10px;
+  border-radius: 999px;
   background: #ff4d00;
   box-shadow: 0 0 10px rgba(255, 77, 0, 0.85);
   flex: none;
@@ -106,9 +107,10 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
   border: 1px solid var(--line);
-  background: #0a0a0a;
+  background: #0e0e12;
   font-size: 0.74rem;
   color: var(--ink);
 }
@@ -118,9 +120,10 @@ textarea {
 
 .top-input,
 .top-select {
-  padding: 6px 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
   border: 1px solid var(--line-hi);
-  background: #040e10;
+  background: #0e0e12;
   color: var(--ink);
   font-size: 0.75rem;
   outline: none;
@@ -136,14 +139,18 @@ button {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 7px 11px;
+  padding: 7px 14px;
+  border-radius: 999px;
   border: 1px solid var(--line-hi);
   background: var(--panel-2);
   color: var(--ink);
   font-size: 0.74rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  transition: border-color 0.15s, background 0.15s, color 0.15s, box-shadow 0.15s;
+  transition: border-color 0.15s, background 0.15s, color 0.15s, box-shadow 0.15s, transform 0.1s;
+}
+button:active:not(:disabled) {
+  transform: scale(0.96);
 }
 button:hover:not(:disabled) {
   border-color: var(--accent);
@@ -529,3 +536,29 @@ button.wake-active {
 
 
 
+
+/* v1.0.3 Rounded Rabbit R1 Polish */
+.card,
+.panel,
+.stage-card,
+.section,
+.box,
+.gaze-pad,
+.memory-item,
+.dlam-item,
+.bt-item {
+  border-radius: 22px !important;
+}
+.msg,
+.chat-msg,
+.bubble {
+  border-radius: 18px !important;
+}
+input:not([type='checkbox']):not([type='range']),
+select,
+textarea {
+  border-radius: 18px !important;
+}
+.oled-canvas {
+  border-radius: 18px !important;
+}

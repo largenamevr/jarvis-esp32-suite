@@ -255,6 +255,8 @@ let usbState = 'idle';
 let usbRxBuf = '';
 let usbLastPong = 0;
 let usbFbWaiter = null;
+let usbLatestFb = null;
+let usbLatestFbAt = 0;
 
 function decodeRleHexFb(hexStr) {
   const out = Buffer.alloc(1024, 0);
@@ -274,17 +276,20 @@ function decodeRleHexFb(hexStr) {
 async function fetchUsbFramebuffer() {
   const ok = await ensureUsbSerial();
   if (!ok || !usbFd) return null;
+  if (usbLatestFb && Date.now() - usbLatestFbAt < 1200) {
+    return usbLatestFb;
+  }
   return await new Promise((resolve) => {
     const timer = setTimeout(() => {
       if (usbFbWaiter) usbFbWaiter = null;
-      resolve(null);
-    }, 150);
+      resolve(usbLatestFb || null);
+    }, 180);
     usbFbWaiter = (buf) => {
       clearTimeout(timer);
       usbFbWaiter = null;
       resolve(buf);
     };
-    usbFd.write('J:FB\n').catch(() => {
+    usbFd.write('J:FB64\n').catch(() => {
       clearTimeout(timer);
       usbFbWaiter = null;
       resolve(null);
@@ -366,62 +371,130 @@ async function ensureUsbSerial() {
     usbPortPath = port;
     usbConnected = true;
     usbRxBuf = '';
-    console.log(`Connected to ESP32 over USB serial: ${port}`);
+    usbLatestFb = null;
+    usbLatestFbAt = 0;
 
-    usbReader = fh.createReadStream({ encoding: 'utf8', autoClose: false });
+    // Negotiate 921600 baud + 60 FPS lockstep binary OLED stream
+    try {
+      await fh.write('J:BAUD 921600\n');
+      await new Promise((r) => setTimeout(r, 45));
+      if (process.platform === 'win32') {
+        await execAsync(`mode ${port} BAUD=921600 PARITY=n DATA=8 STOP=1`, { timeout: 2000 }).catch(() => {});
+      } else if (process.platform === 'darwin') {
+        await execAsync(`stty -f ${port} 921600 cs8 -cstopb -parenb raw -echo -hupcl`, { timeout: 2000 }).catch(() => {});
+      } else {
+        await execAsync(`stty -F ${port} 921600 cs8 -cstopb -parenb raw -echo -hupcl`, { timeout: 2000 }).catch(() => {});
+      }
+      await fh.write('J:STREAM 1\n');
+    } catch {}
+    console.log(`Connected to ESP32 over USB serial (921600 baud 60 FPS stream): ${port}`);
+
+    const MAGIC = [0xaa, 0x55, 0xf0, 0x0f];
+    let syncIdx = 0;
+    let inBin = false;
+    let binPos = 0;
+    const binFrame = Buffer.allocUnsafe(1024);
+
+    const handleUsbLine = (line) => {
+      if (line.startsWith('J:PONG')) {
+        usbLastPong = Date.now();
+      } else if (line.startsWith('J:FB64 ')) {
+        try {
+          const decoded = Buffer.from(line.slice(7).trim(), 'base64');
+          if (decoded.length === 1024) {
+            usbLatestFb = decoded;
+            usbLatestFbAt = Date.now();
+            if (usbFbWaiter) usbFbWaiter(decoded);
+          }
+        } catch {}
+      } else if (line.startsWith('J:FB ')) {
+        const decoded = decodeRleHexFb(line.slice(5));
+        if (decoded) {
+          usbLatestFb = decoded;
+          usbLatestFbAt = Date.now();
+          if (usbFbWaiter) usbFbWaiter(decoded);
+        }
+      } else if (line === 'J:BTN press') {
+        triggerButtonAsk();
+      } else if (line === 'J:MEM_GET') {
+        const summary = mem.getMemorySummary();
+        const compact = (summary.facts || [])
+          .slice(-15)
+          .map((f) => `[${f.text}]`)
+          .join(' ')
+          .replace(/[\r\n]+/g, ' ')
+          .slice(0, 700);
+        usbFd?.write(`J:MEM_RES Facts: ${compact || '(none)'}\n`).catch(() => {});
+      } else if (line.startsWith('J:MEM_SAVE ')) {
+        const text = line.slice(11).trim();
+        mem.addFact(text).then((saved) => {
+          const msg = saved
+            ? `Saved fact to laptop via USB (${saved.id}): ${saved.text}`
+            : 'Fact rejected (too short or secret-like)';
+          usbFd?.write(`J:MEM_RES ${msg.replace(/[\r\n]+/g, ' ')}\n`).catch(() => {});
+        }).catch((e) => {
+          usbFd?.write(`J:MEM_RES Error: ${String(e.message).replace(/[\r\n]+/g, ' ')}\n`).catch(() => {});
+        });
+      } else if (line === 'J:MEM_BACKUP' || line.startsWith('J:MEM_BACKUP ')) {
+        const label = line.slice(12).trim() || 'esp32-usb';
+        mem.createBackup(label).then((b) => {
+          const msg = `Laptop backup via USB: ${b.filename} (${b.facts} facts)`;
+          usbFd?.write(`J:MEM_RES ${msg}\n`).catch(() => {});
+        }).catch((e) => {
+          usbFd?.write(`J:MEM_RES Error: ${String(e.message).replace(/[\r\n]+/g, ' ')}\n`).catch(() => {});
+        });
+      } else if (line.startsWith('J:DLAM run ')) {
+        const actionId = line.slice(11).trim();
+        runDlamAction({ actionId }).catch((e) => {
+          esp32SendCmd(`J:DLAM_DONE ERR: ${String(e.message).slice(0, 60)}`).catch(() => {});
+        });
+      } else if (line.startsWith('J:AI_ASK ')) {
+        const prompt = line.slice(9).trim();
+        askLocalLlama(prompt).then((reply) => {
+          const clean = reply.replace(/[\r\n]+/g, ' ').slice(0, 700);
+          usbFd?.write(`J:AI_RES ${clean}\n`).catch(() => {});
+        }).catch((e) => {
+          usbFd?.write(`J:AI_RES Local llama.cpp error: ${String(e.message).replace(/[\r\n]+/g, ' ')}\n`).catch(() => {});
+        });
+      }
+    };
+
+    usbReader = fh.createReadStream({ autoClose: false });
     usbReader.on('data', (chunk) => {
-      usbRxBuf += chunk;
-      let nl;
-      while ((nl = usbRxBuf.indexOf('\n')) !== -1) {
-        const line = usbRxBuf.slice(0, nl).trim();
-        usbRxBuf = usbRxBuf.slice(nl + 1);
-        if (line.startsWith('J:PONG')) {
-          usbLastPong = Date.now();
-        } else if (line.startsWith('J:FB ')) {
-          const decoded = decodeRleHexFb(line.slice(5));
-          if (decoded && usbFbWaiter) usbFbWaiter(decoded);
-        } else if (line === 'J:BTN press') {
-          triggerButtonAsk();
-        } else if (line === 'J:MEM_GET') {
-          const summary = mem.getMemorySummary();
-          const compact = (summary.facts || [])
-            .slice(-15)
-            .map((f) => `[${f.text}]`)
-            .join(' ')
-            .replace(/[\r\n]+/g, ' ')
-            .slice(0, 700);
-          usbFd?.write(`J:MEM_RES Facts: ${compact || '(none)'}\n`).catch(() => {});
-        } else if (line.startsWith('J:MEM_SAVE ')) {
-          const text = line.slice(11).trim();
-          mem.addFact(text).then((saved) => {
-            const msg = saved
-              ? `Saved fact to laptop via USB (${saved.id}): ${saved.text}`
-              : 'Fact rejected (too short or secret-like)';
-            usbFd?.write(`J:MEM_RES ${msg.replace(/[\r\n]+/g, ' ')}\n`).catch(() => {});
-          }).catch((e) => {
-            usbFd?.write(`J:MEM_RES Error: ${String(e.message).replace(/[\r\n]+/g, ' ')}\n`).catch(() => {});
-          });
-        } else if (line === 'J:MEM_BACKUP' || line.startsWith('J:MEM_BACKUP ')) {
-          const label = line.slice(12).trim() || 'esp32-usb';
-          mem.createBackup(label).then((b) => {
-            const msg = `Laptop backup via USB: ${b.filename} (${b.facts} facts)`;
-            usbFd?.write(`J:MEM_RES ${msg}\n`).catch(() => {});
-          }).catch((e) => {
-            usbFd?.write(`J:MEM_RES Error: ${String(e.message).replace(/[\r\n]+/g, ' ')}\n`).catch(() => {});
-          });
-        } else if (line.startsWith('J:DLAM run ')) {
-          const actionId = line.slice(11).trim();
-          runDlamAction({ actionId }).catch((e) => {
-            esp32SendCmd(`J:DLAM_DONE ERR: ${String(e.message).slice(0, 60)}`).catch(() => {});
-          });
-        } else if (line.startsWith('J:AI_ASK ')) {
-          const prompt = line.slice(9).trim();
-          askLocalLlama(prompt).then((reply) => {
-            const clean = reply.replace(/[\r\n]+/g, ' ').slice(0, 700);
-            usbFd?.write(`J:AI_RES ${clean}\n`).catch(() => {});
-          }).catch((e) => {
-            usbFd?.write(`J:AI_RES Local llama.cpp error: ${String(e.message).replace(/[\r\n]+/g, ' ')}\n`).catch(() => {});
-          });
+      for (let i = 0; i < chunk.length; i++) {
+        const b = chunk[i];
+        if (inBin) {
+          binFrame[binPos++] = b;
+          if (binPos === 1024) {
+            const copy = Buffer.from(binFrame);
+            usbLatestFb = copy;
+            usbLatestFbAt = Date.now();
+            if (usbFbWaiter) usbFbWaiter(copy);
+            inBin = false;
+            syncIdx = 0;
+            binPos = 0;
+          }
+          continue;
+        }
+        if (b === MAGIC[syncIdx]) {
+          syncIdx++;
+          if (syncIdx === 4) {
+            inBin = true;
+            binPos = 0;
+            usbRxBuf = '';
+          }
+          continue;
+        } else {
+          syncIdx = b === MAGIC[0] ? 1 : 0;
+        }
+        if (b === 10 || b === 13) {
+          if (usbRxBuf.length > 0) {
+            const line = usbRxBuf.trim();
+            usbRxBuf = '';
+            if (line) handleUsbLine(line);
+          }
+        } else if (b >= 32 && b <= 126 && usbRxBuf.length < 1800) {
+          usbRxBuf += String.fromCharCode(b);
         }
       }
     });
@@ -1793,6 +1866,9 @@ const server = http.createServer(async (req, res) => {
         } else if (b === 'hermes') {
           if (!body.apiUrl) config.apiUrl = 'http://127.0.0.1:8642/v1/chat/completions';
           if (!body.model) config.model = 'hermes-agent';
+        } else if (b === 'litellm') {
+          if (!body.apiUrl) config.apiUrl = 'http://127.0.0.1:4000/v1/chat/completions';
+          if (!body.model) config.model = 'gpt-4o-mini';
         } else if (b === 'local') {
           if (!body.apiUrl) config.apiUrl = LOCAL_LLAMA_URL;
           if (!body.model) config.model = 'local-llama';

@@ -1006,6 +1006,7 @@ export default function App() {
                 { id: 'antigravity', label: 'Antigravity' },
                 { id: 'openclaw', label: 'OpenClaw' },
                 { id: 'hermes', label: 'Hermes' },
+                { id: 'litellm', label: 'LiteLLM' },
                 { id: 'local', label: 'Local AI' },
               ].map((b) => (
                 <button
