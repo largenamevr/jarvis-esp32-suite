@@ -752,7 +752,13 @@ typedef struct {
 typedef struct {
     nav_btn_t left;
     nav_btn_t right;
+    volatile uint32_t left_clicks;
+    volatile uint32_t right_clicks;
+    volatile uint32_t left_holds;
+    volatile uint32_t right_holds;
 } nav_buttons_t;
+
+static nav_buttons_t s_nav_btns;
 
 static void nav_emit(const char *ev)
 {
@@ -788,14 +794,6 @@ static void nav_btn_init_one(nav_btn_t *b, gpio_num_t pin, int64_t now_ms)
     ESP_LOGI(TAG, "Nav pin GPIO%d initial level=%d (%s)", (int)pin, pressed ? 0 : 1, pressed ? "LOW/SHORTED?" : "HIGH/OK");
 }
 
-static void nav_buttons_init(nav_buttons_t *nb, int64_t now_ms)
-{
-    nav_btn_init_one(&nb->left, (gpio_num_t)NAV_LEFT_GPIO, now_ms);
-    nav_btn_init_one(&nb->right, (gpio_num_t)NAV_RIGHT_GPIO, now_ms);
-    ESP_LOGI(TAG, "R1 Nav buttons ready: LEFT=GPIO%d (D%d), RIGHT=GPIO%d (D%d)",
-             NAV_LEFT_GPIO, NAV_LEFT_GPIO, NAV_RIGHT_GPIO, NAV_RIGHT_GPIO);
-}
-
 static void nav_btn_poll_one(nav_btn_t *b, int64_t now_ms, bool *out_click, bool *out_hold)
 {
     *out_click = false;
@@ -820,28 +818,55 @@ static void nav_btn_poll_one(nav_btn_t *b, int64_t now_ms, bool *out_click, bool
     }
 }
 
+// Dedicated 10ms FreeRTOS task so fast taps are NEVER missed during OLED I2C flushes!
+static void nav_buttons_task(void *arg)
+{
+    nav_buttons_t *nb = (nav_buttons_t *)arg;
+    while (1) {
+        int64_t now_ms = esp_timer_get_time() / 1000;
+        bool lc = false, lh = false, rc = false, rh = false;
+        nav_btn_poll_one(&nb->left, now_ms, &lc, &lh);
+        nav_btn_poll_one(&nb->right, now_ms, &rc, &rh);
+        if (lc) nb->left_clicks++;
+        if (lh) nb->left_holds++;
+        if (rc) nb->right_clicks++;
+        if (rh) nb->right_holds++;
+        vTaskDelay(pdMS_TO_TICKS(10));
+    }
+}
+
+static void nav_buttons_init(nav_buttons_t *nb, int64_t now_ms)
+{
+    memset(nb, 0, sizeof(*nb));
+    nav_btn_init_one(&nb->left, (gpio_num_t)NAV_LEFT_GPIO, now_ms);
+    nav_btn_init_one(&nb->right, (gpio_num_t)NAV_RIGHT_GPIO, now_ms);
+    xTaskCreate(nav_buttons_task, "nav_btns", 2048, nb, 6, NULL);
+    ESP_LOGI(TAG, "R1 Nav buttons task (10ms) ready: LEFT=GPIO%d (D%d), RIGHT=GPIO%d (D%d)",
+             NAV_LEFT_GPIO, NAV_LEFT_GPIO, NAV_RIGHT_GPIO, NAV_RIGHT_GPIO);
+}
+
 static void nav_buttons_poll(nav_buttons_t *nb, jarvis_ctrl_t *ctrl, int64_t now_ms)
 {
-    bool l_click = false, l_hold = false;
-    bool r_click = false, r_hold = false;
-    nav_btn_poll_one(&nb->left, now_ms, &l_click, &l_hold);
-    nav_btn_poll_one(&nb->right, now_ms, &r_click, &r_hold);
+    static uint32_t seen_lc = 0, seen_rc = 0, seen_lh = 0, seen_rh = 0;
 
-    if (l_click) {
+    while (seen_lc != nb->left_clicks) {
+        seen_lc++;
         nav_emit("left");
         r1_os_prev_card(now_ms);
     }
-    if (r_click) {
+    while (seen_rc != nb->right_clicks) {
+        seen_rc++;
         nav_emit("right");
         r1_os_next_card(now_ms);
     }
-    if (l_hold) {
+    while (seen_lh != nb->left_holds) {
+        seen_lh++;
         nav_emit("left_hold");
-        // Toggle R1 Origami Rabbit <-> Cozmo Eyes and jump to Home card
         r1_os_set_buddy(r1_os_get_buddy() == R1_BUDDY_RABBIT ? R1_BUDDY_COZMO : R1_BUDDY_RABBIT);
         r1_os_set_card(R1_CARD_COMPANION, now_ms);
     }
-    if (r_hold) {
+    while (seen_rh != nb->right_holds) {
+        seen_rh++;
         nav_emit("right_hold");
         bool consumed = r1_os_on_button_press(now_ms);
         if (!consumed) {
@@ -1272,8 +1297,7 @@ void app_main(void)
 #endif
 
 #if NAV_BUTTONS_ENABLE
-    nav_buttons_t nav_btns;
-    nav_buttons_init(&nav_btns, now_ms);
+    nav_buttons_init(&s_nav_btns, now_ms);
 #endif
 
     r1_os_init(r1_action_handler);
@@ -1286,7 +1310,7 @@ void app_main(void)
 #endif
 
 #if NAV_BUTTONS_ENABLE
-        nav_buttons_poll(&nav_btns, &jarvis, now_ms);
+        nav_buttons_poll(&s_nav_btns, &jarvis, now_ms);
 #endif
 
 #if TOUCH_ENABLE

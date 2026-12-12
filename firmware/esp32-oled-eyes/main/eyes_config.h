@@ -76,8 +76,8 @@
 #define NAV_BUTTONS_ENABLE      1
 #define NAV_LEFT_GPIO           27
 #define NAV_RIGHT_GPIO          32
-#define NAV_DEBOUNCE_MS         35
-#define NAV_HOLD_MS             600
+#define NAV_DEBOUNCE_MS         15
+#define NAV_HOLD_MS             550
 
 // Capacitive Touch Reaction on D4 (GPIO 4 = TOUCH_PAD_NUM0)
 // Tap D4 to pet/poke the R1 Rabbit Buddy; hold D4 (0.65s) to flip R1 OS cards!
