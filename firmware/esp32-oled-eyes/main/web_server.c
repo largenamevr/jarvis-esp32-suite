@@ -278,6 +278,10 @@ static esp_err_t handle_ai_config(httpd_req_t *req)
 
     cJSON *root = cJSON_Parse(body);
     if (root) {
+        cJSON *b = cJSON_GetObjectItem(root, "backend");
+        if (cJSON_IsString(b) && b->valuestring[0]) {
+            ai_agent_set_backend(b->valuestring);
+        }
         cJSON *m = cJSON_GetObjectItem(root, "model");
         cJSON *u = cJSON_GetObjectItem(root, "api_url");
         cJSON *k = cJSON_GetObjectItem(root, "api_key");
@@ -293,9 +297,9 @@ static esp_err_t handle_ai_config(httpd_req_t *req)
         cJSON_Delete(root);
     }
 
-    char out[256];
-    int n = snprintf(out, sizeof(out), "{\"ok\":true,\"model\":\"%s\",\"memory_url\":\"%s\"}",
-                     ai_agent_get_model(), ai_agent_get_memory_url());
+    char out[384];
+    int n = snprintf(out, sizeof(out), "{\"ok\":true,\"backend\":\"%s\",\"model\":\"%s\",\"api_url\":\"%s\",\"memory_url\":\"%s\"}",
+                     ai_agent_get_backend(), ai_agent_get_model(), ai_agent_get_api_url(), ai_agent_get_memory_url());
     return httpd_resp_send(req, out, n);
 }
 

@@ -1,5 +1,6 @@
 #include "ai_agent.h"
 #include "eyes_config.h"
+#include "r1_os.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +36,7 @@ static web_ui_snapshot_cb_t s_snap_cb = NULL;
 static chat_turn_t s_history[AI_HISTORY_MAX];
 static int s_history_count = 0;
 
+static char s_backend[24] = AI_DEFAULT_BACKEND;
 static char s_api_url[192] = AI_DEFAULT_API_URL;
 static char s_model[64] = AI_DEFAULT_MODEL;
 static char s_api_key[160] = AI_DEFAULT_API_KEY;
@@ -433,7 +435,9 @@ static void load_nvs_config(void)
 {
     nvs_handle_t h;
     if (nvs_open("jarvis_ai", NVS_READONLY, &h) != ESP_OK) return;
-    size_t len = sizeof(s_model);
+    size_t len = sizeof(s_backend);
+    nvs_get_str(h, "backend", s_backend, &len);
+    len = sizeof(s_model);
     nvs_get_str(h, "model", s_model, &len);
     len = sizeof(s_api_url);
     nvs_get_str(h, "api_url", s_api_url, &len);
@@ -463,9 +467,48 @@ void ai_agent_clear_history(void)
     }
 }
 
+const char *ai_agent_get_backend(void) { return s_backend; }
 const char *ai_agent_get_model(void) { return s_model; }
 const char *ai_agent_get_api_url(void) { return s_api_url; }
 const char *ai_agent_get_memory_url(void) { return s_memory_url; }
+
+bool ai_agent_set_backend(const char *backend)
+{
+    if (!backend || !backend[0]) return false;
+    if (s_ai_lock && xSemaphoreTake(s_ai_lock, pdMS_TO_TICKS(1000)) != pdTRUE) return false;
+
+    if (strcmp(backend, "openclaw") == 0) {
+        strcpy(s_backend, "openclaw");
+        strncpy(s_api_url, AI_OPENCLAW_URL, sizeof(s_api_url) - 1);
+        strncpy(s_model, AI_OPENCLAW_MODEL, sizeof(s_model) - 1);
+    } else if (strcmp(backend, "hermes") == 0) {
+        strcpy(s_backend, "hermes");
+        strncpy(s_api_url, AI_HERMES_URL, sizeof(s_api_url) - 1);
+        strncpy(s_model, AI_HERMES_MODEL, sizeof(s_model) - 1);
+    } else if (strcmp(backend, "local") == 0) {
+        strcpy(s_backend, "local");
+        strncpy(s_api_url, AI_LOCAL_URL, sizeof(s_api_url) - 1);
+        strncpy(s_model, AI_LOCAL_MODEL, sizeof(s_model) - 1);
+    } else {
+        strcpy(s_backend, "gemini");
+        strncpy(s_api_url, AI_DEFAULT_API_URL, sizeof(s_api_url) - 1);
+        strncpy(s_model, AI_DEFAULT_MODEL, sizeof(s_model) - 1);
+    }
+    s_api_url[sizeof(s_api_url) - 1] = '\0';
+    s_model[sizeof(s_model) - 1] = '\0';
+
+    nvs_handle_t h;
+    if (nvs_open("jarvis_ai", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_str(h, "backend", s_backend);
+        nvs_set_str(h, "api_url", s_api_url);
+        nvs_set_str(h, "model", s_model);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    if (s_ai_lock) xSemaphoreGive(s_ai_lock);
+    ESP_LOGI(TAG, "Switched AI backend -> %s (%s @ %s)", s_backend, s_model, s_api_url);
+    return true;
+}
 
 void ai_agent_set_memory_url(const char *memory_url)
 {
@@ -671,6 +714,7 @@ void ai_agent_chat(const char *user_message, ai_chat_result_t *out)
         if (cJSON_IsString(content) && content->valuestring[0]) {
             strncpy(out->reply, content->valuestring, sizeof(out->reply) - 1);
             out->ok = true;
+            r1_os_set_reply(out->reply);
             history_push("user", user_message);
             history_push("assistant", out->reply);
             if (!eye_set_by_tool) set_eye_cmd("J:STATE speaking");

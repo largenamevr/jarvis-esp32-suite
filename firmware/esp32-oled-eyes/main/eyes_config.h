@@ -72,7 +72,7 @@
 #define BUTTON_LONG_PRESS_MS    600
 
 // Capacitive Touch Reaction on D4 (GPIO 4 = TOUCH_PAD_NUM0)
-// Touch D4 directly (or attach a wire / foil pad) to pet or poke Jarvis!
+// Tap D4 to pet/poke the R1 Rabbit Buddy; hold D4 (0.65s) to flip R1 OS cards!
 #define TOUCH_ENABLE            1
 #define TOUCH_PAD_CHANNEL       TOUCH_PAD_NUM0
 #define TOUCH_TRIGGER_RATIO     0.82f   // Trigger when capacitance drops reading below 82% of baseline
@@ -81,27 +81,23 @@
 #define TOUCH_HOLD_MS           650
 #define TOUCH_REACTION_MS       3200    // Return smoothly to idle after touch reaction
 
-// Analog 2-Axis Joystick + Arcade Games
-// Wiring: GND -> GND, +5V -> 3V3, SW -> D32 (GPIO32), VRY -> D34 (ADC1_CH6), VRX -> D35 (ADC1_CH7)
-#define JOYSTICK_ENABLE         1
-#define JOYSTICK_SW_GPIO        32
-#define JOYSTICK_VRY_CHANNEL    ADC_CHANNEL_6   // GPIO 34 (D34)
-#define JOYSTICK_VRX_CHANNEL    ADC_CHANNEL_7   // GPIO 35 (D35)
-#define JOYSTICK_INVERT_X       0               // Set to 1 if left/right is reversed
-#define JOYSTICK_INVERT_Y       0               // Set to 1 if up/down is reversed
-#define JOYSTICK_DEADZONE       0.22f
-#define JOYSTICK_HOLD_EXIT_MS   800             // Hold SW 0.8s anytime to exit back to Jarvis Eyes
-
 // Wi-Fi HTTP Bridge & Jarvis-Orb Web UI (works alongside USB Serial)
 #define WIFI_BRIDGE_ENABLE      1
 #define WIFI_BRIDGE_SSID        "YOUR_WIFI_SSID"
 #define WIFI_BRIDGE_PASS        "YOUR_WIFI_PASSWORD"
 #define WIFI_BRIDGE_HTTP_PORT   80
 
-// On-device AI Agent (OpenAI-compatible endpoint, preconfigured for Google AI Gemini)
+// On-device AI Agent (OpenAI-compatible endpoint: Gemini, OpenClaw, Hermes, or Local llama.cpp)
 #define AI_AGENT_ENABLE         1
+#define AI_DEFAULT_BACKEND      "gemini"
 #define AI_DEFAULT_API_URL      "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 #define AI_DEFAULT_MODEL        "gemini-3.5-flash-lite"
 #define AI_DEFAULT_API_KEY      "YOUR_GEMINI_API_KEY"
+#define AI_OPENCLAW_URL         "http://192.168.0.108:18789/v1/chat/completions"
+#define AI_OPENCLAW_MODEL       "openclaw:main"
+#define AI_HERMES_URL           "http://192.168.0.108:8642/v1/chat/completions"
+#define AI_HERMES_MODEL         "hermes-agent"
+#define AI_LOCAL_URL            "http://192.168.0.108:8085/v1/chat/completions"
+#define AI_LOCAL_MODEL          "local-llama"
 #define AI_DEFAULT_MEMORY_URL   "http://192.168.0.108:4242"
 #define AI_MAX_TOOL_ROUNDS      5

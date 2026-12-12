@@ -21,7 +21,7 @@
 #include "driver/touch_pad.h"
 #endif
 #include "font5x7.h"
-#include "games.h"
+#include "r1_os.h"
 #if WIFI_BRIDGE_ENABLE
 #include "ai_agent.h"
 #include "web_server.h"
@@ -567,14 +567,25 @@ static void jarvis_handle_line_reply(char *line, jarvis_ctrl_t *ctrl, int64_t no
         }
         ctrl->has_gaze_override = false;
         if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:OK %s\n", eye_mode_name(next));
-    } else if (strncmp(cmd, "GAME ", 5) == 0) {
-        const char *g = cmd + 5;
-        if (strcmp(g, "menu") == 0) games_open(GAME_SCREEN_MENU, now_ms);
-        else if (strcmp(g, "snake") == 0) games_open(GAME_SCREEN_SNAKE, now_ms);
-        else if (strcmp(g, "pong") == 0) games_open(GAME_SCREEN_PONG, now_ms);
-        else if (strcmp(g, "dodge") == 0 || strcmp(g, "dodger") == 0) games_open(GAME_SCREEN_DODGER, now_ms);
-        else games_open(GAME_SCREEN_NONE, now_ms);
-        if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:OK game %s\n", games_active_name());
+    } else if (strncmp(cmd, "BACKEND ", 8) == 0) {
+#if WIFI_BRIDGE_ENABLE
+        ai_agent_set_backend(cmd + 8);
+        if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:OK backend %s\n", ai_agent_get_backend());
+#else
+        if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:ERR wifi disabled\n");
+#endif
+    } else if (strncmp(cmd, "BUDDY ", 6) == 0) {
+        if (strcmp(cmd + 6, "cozmo") == 0) r1_os_set_buddy(R1_BUDDY_COZMO);
+        else r1_os_set_buddy(R1_BUDDY_RABBIT);
+        if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:OK buddy %s\n", r1_os_get_buddy() == R1_BUDDY_RABBIT ? "rabbit" : "cozmo");
+    } else if (strncmp(cmd, "CARD ", 5) == 0) {
+        int c = atoi(cmd + 5);
+        r1_os_set_card((r1_card_t)c, now_ms);
+        if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:OK card %d\n", (int)r1_os_get_card());
+    } else if (strncmp(cmd, "TEXT ", 5) == 0) {
+        r1_os_set_reply(cmd + 5);
+        r1_os_set_card(R1_CARD_VOICE_AI, now_ms);
+        if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:OK text\n");
     } else if (strncmp(cmd, "GAZE ", 5) == 0) {
         float dx = 0.0f, dy = 0.0f;
         if (sscanf(cmd + 5, "%f %f", &dx, &dy) == 2) {
@@ -709,8 +720,11 @@ static void button_poll(button_state_t *btn, jarvis_ctrl_t *ctrl, int64_t now_ms
             }
         } else {
             if (!btn->hold_fired) {
-                button_emit("press");
-                ctrl->trigger_wink = true;
+                bool consumed = r1_os_on_button_press(now_ms);
+                if (!consumed) {
+                    button_emit("press");
+                    ctrl->trigger_wink = true;
+                }
             }
             button_emit("up");
         }
@@ -719,12 +733,8 @@ static void button_poll(button_state_t *btn, jarvis_ctrl_t *ctrl, int64_t now_ms
     if (btn->stable_state && !btn->hold_fired && (now_ms - btn->press_start_ms) >= BUTTON_LONG_PRESS_MS) {
         btn->hold_fired = true;
         button_emit("hold");
-        s_stats_until_ms = now_ms + 6000;
+        r1_os_set_card(R1_CARD_SYSTEM, now_ms);
         ctrl->last_rx_ms = now_ms;
-    }
-    if (btn->stable_state && btn->hold_fired) {
-        // Keep stats HUD visible for as long as BOOT is held + 6s after release
-        s_stats_until_ms = now_ms + 6000;
     }
 }
 #endif
@@ -864,17 +874,14 @@ static void touch_poll(touch_state_t *ts, jarvis_ctrl_t *ctrl, int64_t now_ms)
         }
     }
 
-    // Holding / petting D4 switches to sustained happy glee while held
+    // Holding D4 (0.65s) flips to the next R1 OS card!
     if (ts->stable_touched) {
         if (!ts->hold_fired && (now_ms - ts->touch_start_ms) >= TOUCH_HOLD_MS) {
             ts->hold_fired = true;
             touch_emit("hold", val, ts->baseline);
-            ctrl->mode = EYE_MODE_HAPPY;
+            r1_os_next_card(now_ms);
+            ctrl->mode = EYE_MODE_IDLE;
             ctrl->mode_since_ms = now_ms;
-        }
-        if (ts->hold_fired) {
-            ctrl->last_rx_ms = now_ms;
-            ts->reaction_until_ms = now_ms + TOUCH_REACTION_MS;
         }
     } else if (ts->reaction_until_ms > 0 && now_ms >= ts->reaction_until_ms) {
         ts->reaction_until_ms = 0;
@@ -1063,6 +1070,16 @@ static void web_fb_callback(uint8_t *dst, size_t len)
 }
 #endif
 
+static void r1_action_handler(const char *action, const char *arg)
+{
+    if (!action) return;
+#if WIFI_BRIDGE_ENABLE
+    if (strcmp(action, "backend") == 0 && arg) {
+        ai_agent_set_backend(arg);
+    }
+#endif
+}
+
 void app_main(void)
 {
     ESP_LOGI(TAG, "Starting ESP32 0.96\" OLED Eyes (%dx%d, shape=%s, color=%s, SDA=GPIO%d, SCL=GPIO%d)",
@@ -1137,9 +1154,7 @@ void app_main(void)
     touch_init(&touch, now_ms);
 #endif
 
-#if JOYSTICK_ENABLE
-    games_init(now_ms);
-#endif
+    r1_os_init(r1_action_handler);
 
     while (1) {
         now_ms = esp_timer_get_time() / 1000;
@@ -1150,19 +1165,6 @@ void app_main(void)
 
 #if TOUCH_ENABLE
         touch_poll(&touch, &jarvis, now_ms);
-#endif
-
-        float joy_x = 0.0f, joy_y = 0.0f;
-        bool joy_ok = false;
-        bool game_active = false;
-#if JOYSTICK_ENABLE
-        game_active = games_poll(now_ms, &joy_x, &joy_y, &joy_ok);
-        if (!game_active && joy_ok && (fabsf(joy_x) > 0.35f || fabsf(joy_y) > 0.35f)) {
-            jarvis.gaze_dx = clampf(joy_x * 13.0f, -14.0f, 14.0f);
-            jarvis.gaze_dy = clampf(joy_y * 5.0f, -5.0f, 5.0f);
-            jarvis.has_gaze_override = true;
-            jarvis.last_rx_ms = now_ms;
-        }
 #endif
 
 #if JARVIS_SERIAL_ENABLE
@@ -1308,27 +1310,41 @@ void app_main(void)
         if (s_web_lock) xSemaphoreTake(s_web_lock, pdMS_TO_TICKS(20));
 #endif
         fb_clear();
-        if (game_active) {
-            games_render(s_fb, now_ms);
-        } else {
-#if BUTTON_ENABLE
-            if (now_ms < s_stats_until_ms) {
-                draw_stats_hud(oled_addr);
-            } else if (blinking && !wink_right && left_cur.h < 6.0f && right_cur.h < 6.0f) {
-                // Iconic Cozmo continuous thin-line blink (high/low)
-                draw_cozmo_blink_line(&left_cur, &right_cur);
-            } else {
-                draw_eye(&left_cur, false);
-                draw_eye(&right_cur, true);
-            }
+        r1_frame_ctx_t r1_ctx = {
+            .eye_state = eye_mode_name(jarvis.mode),
+#if WIFI_BRIDGE_ENABLE
+            .backend_name = ai_agent_get_backend(),
+            .ip_str = web_ui_get_ip(),
 #else
+            .backend_name = "usb",
+            .ip_str = "USB ONLY",
+#endif
+            .rssi = 0,
+            .rssi_ok = false,
+            .blinking = blinking,
+            .wink_right = wink_right,
+            .gaze_dx = jarvis.has_gaze_override ? jarvis.gaze_dx : (left_cur.cx - base_left_x),
+            .gaze_dy = jarvis.has_gaze_override ? jarvis.gaze_dy : (left_cur.cy - base_y),
+#if TOUCH_ENABLE
+            .touch_val = touch.last_val,
+            .touch_base = touch.baseline,
+            .touch_active = touch.stable_touched,
+#else
+            .touch_val = 0,
+            .touch_base = 0.0f,
+            .touch_active = false,
+#endif
+        };
+#if WIFI_BRIDGE_ENABLE
+        r1_ctx.rssi = web_ui_get_rssi(&r1_ctx.rssi_ok);
+#endif
+        if (!r1_os_render(s_fb, now_ms, &r1_ctx)) {
             if (blinking && !wink_right && left_cur.h < 6.0f && right_cur.h < 6.0f) {
                 draw_cozmo_blink_line(&left_cur, &right_cur);
             } else {
                 draw_eye(&left_cur, false);
                 draw_eye(&right_cur, true);
             }
-#endif
         }
 #if WIFI_BRIDGE_ENABLE
         if (s_web_lock) xSemaphoreGive(s_web_lock);
