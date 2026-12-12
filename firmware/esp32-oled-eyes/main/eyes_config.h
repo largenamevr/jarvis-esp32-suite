@@ -101,6 +101,8 @@
 #define AI_DEFAULT_API_URL      "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 #define AI_DEFAULT_MODEL        "gemini-3.5-flash-lite"
 #define AI_DEFAULT_API_KEY      "YOUR_GEMINI_API_KEY"
+#define AI_ANTIGRAVITY_URL      "http://192.168.0.108:4242/v1/chat/completions"
+#define AI_ANTIGRAVITY_MODEL    "antigravity"
 #define AI_OPENCLAW_URL         "http://192.168.0.108:18789/v1/chat/completions"
 #define AI_OPENCLAW_MODEL       "openclaw:main"
 #define AI_HERMES_URL           "http://192.168.0.108:8642/v1/chat/completions"

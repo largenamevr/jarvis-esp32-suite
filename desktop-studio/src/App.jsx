@@ -969,6 +969,7 @@ export default function App() {
             <div className="mode-grid" style={{ marginBottom: 6 }}>
               {[
                 { id: 'gemini', label: 'Gemini' },
+                { id: 'antigravity', label: 'Antigravity' },
                 { id: 'openclaw', label: 'OpenClaw' },
                 { id: 'hermes', label: 'Hermes' },
                 { id: 'local', label: 'Local AI' },

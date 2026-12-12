@@ -477,7 +477,11 @@ bool ai_agent_set_backend(const char *backend)
     if (!backend || !backend[0]) return false;
     if (s_ai_lock && xSemaphoreTake(s_ai_lock, pdMS_TO_TICKS(1000)) != pdTRUE) return false;
 
-    if (strcmp(backend, "openclaw") == 0) {
+    if (strcmp(backend, "antigravity") == 0) {
+        strcpy(s_backend, "antigravity");
+        strncpy(s_api_url, AI_ANTIGRAVITY_URL, sizeof(s_api_url) - 1);
+        strncpy(s_model, AI_ANTIGRAVITY_MODEL, sizeof(s_model) - 1);
+    } else if (strcmp(backend, "openclaw") == 0) {
         strcpy(s_backend, "openclaw");
         strncpy(s_api_url, AI_OPENCLAW_URL, sizeof(s_api_url) - 1);
         strncpy(s_model, AI_OPENCLAW_MODEL, sizeof(s_model) - 1);

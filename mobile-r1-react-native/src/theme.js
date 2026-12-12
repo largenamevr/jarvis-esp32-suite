@@ -24,6 +24,14 @@ export const AGENTS = [
     defaultModel: 'gemini-3.5-flash-lite',
   },
   {
+    id: 'antigravity',
+    name: 'ANTIGRAVITY',
+    subtitle: 'Google Antigravity Agent',
+    color: '#4285F4',
+    defaultUrl: 'http://192.168.0.108:4242/v1/chat/completions',
+    defaultModel: 'antigravity',
+  },
+  {
     id: 'openclaw',
     name: 'OPENCLAW',
     subtitle: 'OpenClaw Agent Gateway',

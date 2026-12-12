@@ -1779,7 +1779,10 @@ const server = http.createServer(async (req, res) => {
       if (typeof body.backend === 'string' && body.backend.trim()) {
         const b = body.backend.trim().toLowerCase();
         config.backend = b;
-        if (b === 'openclaw') {
+        if (b === 'antigravity') {
+          if (!body.apiUrl) config.apiUrl = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
+          if (!body.model) config.model = 'gemini-3.5-flash-lite';
+        } else if (b === 'openclaw') {
           if (!body.apiUrl) config.apiUrl = 'http://127.0.0.1:18789/v1/chat/completions';
           if (!body.model) config.model = 'openclaw:main';
         } else if (b === 'hermes') {

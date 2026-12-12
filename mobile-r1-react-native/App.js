@@ -226,31 +226,6 @@ export default function App() {
     <SafeAreaView style={styles.root}>
       <StatusBar style="light" />
 
-      {/* Rabbit R1 Signature Orange Top Bezel */}
-      <View style={styles.bezelHeader}>
-        <View>
-          <Text style={styles.cardTitle}>{CARD_TITLES[card]}</Text>
-          <Text style={styles.subStatus}>
-            {status.connected ? `ESP32 ONLINE • ${status.rssi ?? '--'} dBm` : 'ESP32 STANDBY (OFFLINE)'}
-          </Text>
-        </View>
-        <View style={styles.headerRight}>
-          <Text style={styles.clock}>{clockStr}</Text>
-          <View style={styles.dots}>
-            {CARD_TITLES.map((t, i) => (
-              <Pressable key={t} onPress={() => setCard(i)}>
-                <View
-                  style={[
-                    styles.dot,
-                    i === card ? { backgroundColor: COLORS.orange, width: 16 } : { backgroundColor: COLORS.border },
-                  ]}
-                />
-              </Pressable>
-            ))}
-          </View>
-        </View>
-      </View>
-
       {!!toast && (
         <View style={[styles.toast, { borderColor: activeAgent.color }]}>
           <Text style={styles.toastText}>{toast}</Text>

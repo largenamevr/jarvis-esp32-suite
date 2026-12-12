@@ -282,9 +282,9 @@ void r1_os_set_reply(const char *text)
 bool r1_os_on_button_press(int64_t now_ms)
 {
     if (s_card == R1_CARD_AGENTS) {
-        // Short press BOOT/D18 on AGENTS HUB cycles: GEMINI -> OPENCLAW -> HERMES -> LOCAL
-        static const char *bnames[4] = {"gemini", "openclaw", "hermes", "local"};
-        s_backend_cycle = (s_backend_cycle + 1) % 4;
+        // Cycles: GEMINI -> ANTIGRAVITY -> OPENCLAW -> HERMES -> LOCAL
+        static const char *bnames[5] = {"gemini", "antigravity", "openclaw", "hermes", "local"};
+        s_backend_cycle = (s_backend_cycle + 1) % 5;
         if (s_action_cb) s_action_cb("backend", bnames[s_backend_cycle]);
         return true; // Consumed locally (don't trigger PTT)
     }
@@ -449,7 +449,8 @@ static void draw_rabbit_buddy(uint8_t *fb, int64_t now_ms, const r1_frame_ctx_t 
     // Active agent badge in bottom-left corner
     const char *b = ctx->backend_name ? ctx->backend_name : "gemini";
     char tag[8] = "GEM";
-    if (strcmp(b, "openclaw") == 0) strcpy(tag, "CLAW");
+    if (strcmp(b, "antigravity") == 0) strcpy(tag, "AGY");
+    else if (strcmp(b, "openclaw") == 0) strcpy(tag, "CLAW");
     else if (strcmp(b, "hermes") == 0) strcpy(tag, "HERM");
     else if (strcmp(b, "local") == 0) strcpy(tag, "LOC");
     draw_text(fb, 2, 55, tag, true);
@@ -521,26 +522,26 @@ static void draw_voice_ai_card(uint8_t *fb, int64_t now_ms, const r1_frame_ctx_t
     draw_text(fb, 2, 57, "L/R:CARD  PTT:TALK", true);
 }
 
-// ---------- Card 3: AGENTS HUB (OpenClaw / Hermes / Gemini / Local) ----------
+// ---------- Card 3: AGENTS HUB (Gemini / Antigravity / OpenClaw / Hermes / Local) ----------
 static void draw_agents_card(uint8_t *fb, const r1_frame_ctx_t *ctx)
 {
     const char *b = ctx->backend_name ? ctx->backend_name : "gemini";
-    static const char *names[4] = {"GEMINI", "OPENCLAW", "HERMES", "LOCAL"};
-    static const char *keys[4]  = {"gemini", "openclaw", "hermes", "local"};
+    static const char *names[5] = {"GEMINI", "ANTIGRAVITY", "OPENCLAW", "HERMES", "LOCAL"};
+    static const char *keys[5]  = {"gemini", "antigravity", "openclaw", "hermes", "local"};
 
-    for (int i = 0; i < 4; i++) {
-        int y = 17 + i * 10;
+    for (int i = 0; i < 5; i++) {
+        int y = 4 + i * 10;
         bool active = (strcmp(b, keys[i]) == 0);
         if (active) {
             fill_round_rect(fb, 3, y - 1, 122, 9, 2, true);
             draw_text(fb, 7, y, "*", false);
             draw_text(fb, 16, y, names[i], false);
-            draw_text(fb, 84, y, "ACTIVE", false);
+            draw_text(fb, 92, y, "ON", false);
         } else {
             draw_text(fb, 16, y, names[i], true);
         }
     }
-    draw_text(fb, 2, 57, "L/R:CARD  HOLD R:SEL", true);
+    draw_text(fb, 2, 56, "L/R:CARD  HOLD R:SEL", true);
 }
 
 // ---------- Card 4: SYSTEM TELEMETRY ----------
@@ -576,15 +577,7 @@ static void draw_system_card(uint8_t *fb, const r1_frame_ctx_t *ctx)
 
 bool r1_os_render(uint8_t *fb, int64_t now_ms, const r1_frame_ctx_t *ctx)
 {
-    static const char *titles[R1_CARD_COUNT] = {
-        "JARVIS R1",
-        "VOICE // AI",
-        "AGENTS HUB",
-        "SYSTEM",
-    };
-
-    draw_r1_header(fb, titles[s_card], s_card);
-
+    (void)draw_r1_header;
     switch (s_card) {
         case R1_CARD_COMPANION:
             if (s_buddy == R1_BUDDY_RABBIT) {
