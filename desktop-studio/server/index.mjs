@@ -1961,6 +1961,40 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, result);
     }
 
+    // OpenAI-compatible Antigravity / Jarvis gateway for ESP32, Mobile App, OpenClaw & Hermes
+    if (req.method === 'POST' && url.pathname === '/v1/chat/completions') {
+      const body = await readJson(req);
+      const msgs = Array.isArray(body.messages) ? body.messages : [];
+      let userMsg = '';
+      for (let i = msgs.length - 1; i >= 0; i--) {
+        if (msgs[i]?.role === 'user') {
+          if (typeof msgs[i].content === 'string') {
+            userMsg = msgs[i].content;
+          } else if (Array.isArray(msgs[i].content)) {
+            userMsg = msgs[i].content.map((p) => p?.text || '').join(' ').trim();
+          }
+          break;
+        }
+      }
+      const result = await handleChat(userMsg || 'Hello Jarvis', null);
+      return sendJson(res, 200, {
+        id: `chatcmpl-agy-${Date.now()}`,
+        object: 'chat.completion',
+        created: Math.floor(Date.now() / 1000),
+        model: body.model || 'antigravity',
+        choices: [
+          {
+            index: 0,
+            message: {
+              role: 'assistant',
+              content: result?.reply || 'Done.',
+            },
+            finish_reason: 'stop',
+          },
+        ],
+      });
+    }
+
     if (req.method === 'POST' && url.pathname === '/api/chat/clear') {
       history = [];
       activeSession = mem.newSession('gemini', config.model);
