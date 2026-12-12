@@ -2406,7 +2406,7 @@ async function startHeadlessWakewordLoop() {
 
       wakewordRunning = true;
       const wav = await recordWavChunk(2);
-      if (!wav || wavRmsEnergy(wav) < 320) continue;
+      if (!wav || wavRmsEnergy(wav) < 900) continue;
 
       const text = await transcribeWithWhisper(wav, 'audio/wav').catch(() => '');
       if (!text) continue;

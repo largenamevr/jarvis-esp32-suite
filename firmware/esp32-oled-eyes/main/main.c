@@ -1279,10 +1279,11 @@ static void r1_action_handler(const char *action, const char *arg)
 #endif
 }
 
-void app_main(void)
+static void oled_main_task(void *arg)
 {
-    ESP_LOGI(TAG, "Starting ESP32 0.96\" OLED Eyes (%dx%d, shape=%s, color=%s, SDA=GPIO%d, SCL=GPIO%d)",
-             OLED_WIDTH, OLED_HEIGHT,
+    (void)arg;
+    ESP_LOGI(TAG, "Starting ESP32 0.96\" OLED Eyes on Core %d (%dx%d, shape=%s, color=%s, SDA=GPIO%d, SCL=GPIO%d)",
+             xPortGetCoreID(), OLED_WIDTH, OLED_HEIGHT,
              EYE_SHAPE_ROUND ? "round" : "square", EYE_COLOR_NAME,
              OLED_SDA_GPIO, OLED_SCL_GPIO);
 
@@ -1578,6 +1579,12 @@ void app_main(void)
             }
         }
 
-        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(EYE_FRAME_DELAY_MS)); // Rock-steady ~60 FPS
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(EYE_FRAME_DELAY_MS)); // Rock-steady ~60 FPS on Core 1
     }
+}
+
+void app_main(void)
+{
+    // Pin OLED 60 FPS animation loop to Core 1 so Core 0 Wi-Fi + Classic BT A2DP never lag the display!
+    xTaskCreatePinnedToCore(oled_main_task, "oled_core1", 8192, NULL, 5, NULL, 1);
 }
