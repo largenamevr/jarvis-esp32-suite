@@ -8,7 +8,7 @@
 #define OLED_I2C_PORT           I2C_NUM_0
 #define OLED_SDA_GPIO           21
 #define OLED_SCL_GPIO           22
-#define OLED_I2C_FREQ_HZ        400000
+#define OLED_I2C_FREQ_HZ        800000
 
 // Display geometry (0.96" SSD1306 128x64)
 #define OLED_WIDTH              128
@@ -49,11 +49,11 @@
 #define EYE_CORNER_RADIUS       8.0f
 #endif
 
-// Animation timing
-#define EYE_FRAME_DELAY_MS      25      // ~40 FPS
-#define EYE_LERP_SPEED          0.25f
-#define EYE_BLINK_SPEED         0.55f
-#define EYE_BLINK_DURATION_MS   130
+// Animation timing (~60 FPS buttery smooth)
+#define EYE_FRAME_DELAY_MS      16      // ~60 FPS with vTaskDelayUntil
+#define EYE_LERP_SPEED          0.18f
+#define EYE_BLINK_SPEED         0.45f
+#define EYE_BLINK_DURATION_MS   120
 
 // Jarvis USB-Serial bridge (newline-delimited commands prefixed with "J:")
 // Commands: J:PING, J:STATE <idle|listening|thinking|speaking|tool|happy|concerned|alert|sleep>,

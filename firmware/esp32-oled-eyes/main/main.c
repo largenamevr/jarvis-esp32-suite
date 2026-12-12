@@ -455,7 +455,8 @@ static void jarvis_uart_init(void)
         .source_clk = UART_SCLK_DEFAULT,
     };
     if (!uart_is_driver_installed(JARVIS_UART_PORT)) {
-        ESP_ERROR_CHECK(uart_driver_install(JARVIS_UART_PORT, 512, 0, 0, NULL, 0));
+        // 2048-byte TX ring buffer so J:FB never blocks the 60 FPS animation loop!
+        ESP_ERROR_CHECK(uart_driver_install(JARVIS_UART_PORT, 1024, 2048, 0, NULL, 0));
     }
     ESP_ERROR_CHECK(uart_param_config(JARVIS_UART_PORT, &cfg));
 }
@@ -1302,6 +1303,7 @@ void app_main(void)
 
     r1_os_init(r1_action_handler);
 
+    TickType_t last_wake = xTaskGetTickCount();
     while (1) {
         now_ms = esp_timer_get_time() / 1000;
 
@@ -1517,6 +1519,6 @@ void app_main(void)
             }
         }
 
-        vTaskDelay(pdMS_TO_TICKS(EYE_FRAME_DELAY_MS)); // ~40 FPS smooth animation
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(EYE_FRAME_DELAY_MS)); // Rock-steady ~60 FPS
     }
 }
