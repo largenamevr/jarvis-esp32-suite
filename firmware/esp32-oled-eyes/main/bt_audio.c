@@ -220,14 +220,18 @@ static void gap_event_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *par
                     cod = *(uint32_t *)p->val;
                 }
             }
-            // Show all named devices or audio devices (CoD rendering/audio)
-            bool is_audio = (cod != 0 && esp_bt_gap_is_valid_cod(cod) &&
-                             (esp_bt_gap_get_cod_srvc(cod) & (ESP_BT_COD_SRVC_RENDERING | ESP_BT_COD_SRVC_AUDIO)));
-            if (name[0] || is_audio) {
-                upsert_discovered(param->disc_res.bda, name, rssi);
+            // Accept ALL discovered Classic BT devices (some headphones omit EIR name or CoD)
+            upsert_discovered(param->disc_res.bda, name, rssi);
+            if (!name[0]) {
+                esp_bt_gap_read_remote_name(param->disc_res.bda);
             }
             break;
         }
+        case ESP_BT_GAP_READ_REMOTE_NAME_EVT:
+            if (param->read_rmt_name.stat == ESP_BT_STATUS_SUCCESS && param->read_rmt_name.rmt_name[0]) {
+                upsert_discovered(param->read_rmt_name.bda, (const char *)param->read_rmt_name.rmt_name, 0);
+            }
+            break;
         case ESP_BT_GAP_DISC_STATE_CHANGED_EVT:
             if (s_bt_lock && xSemaphoreTake(s_bt_lock, pdMS_TO_TICKS(100)) == pdTRUE) {
                 s_st.scanning = (param->disc_st_chg.state == ESP_BT_GAP_DISCOVERY_STARTED);
@@ -308,7 +312,7 @@ bool bt_audio_start_scan(void)
         s_st.scanning = true;
         xSemaphoreGive(s_bt_lock);
     }
-    return esp_bt_gap_start_discovery(ESP_BT_INQ_MODE_GENERAL_INQUIRY, 8, 0) == ESP_OK;
+    return esp_bt_gap_start_discovery(ESP_BT_INQ_MODE_GENERAL_INQUIRY, 10, 0) == ESP_OK;
 }
 
 void bt_audio_stop_scan(void)
