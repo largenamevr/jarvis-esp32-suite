@@ -30,12 +30,16 @@ static volatile int s_tone_samples_left = 0;
 static volatile float s_tone_freq = 660.0f;
 static float s_tone_phase = 0.0f;
 
-#define PCM_RING_SAMPLES 8192 // 16 KB = ~512 ms of 16 kHz 16-bit mono TTS audio
+#define PCM_RING_SAMPLES  16384 // 32 KB = ~1.02s of 16 kHz mono TTS audio
+#define PCM_PREFILL_SAMPS 4096  // 256 ms jitter pre-buffer so Wi-Fi/BT coexistence never stutters
 static int16_t s_pcm_ring[PCM_RING_SAMPLES];
 static volatile uint32_t s_pcm_head = 0;
 static volatile uint32_t s_pcm_tail = 0;
+static volatile bool s_pcm_playing = false;
+static volatile bool s_pcm_eof = false;
 static float s_resample_acc = 0.0f;
-static int16_t s_last_sample = 0;
+static int16_t s_prev_sample = 0;
+static int16_t s_curr_sample = 0;
 
 static void bda_to_str(const uint8_t bda[6], char out[18])
 {
@@ -144,18 +148,34 @@ static int32_t a2d_data_cb(uint8_t *data, int32_t len)
     int16_t *pcm = (int16_t *)data;
     int frames = len / 4; // 16-bit stereo = 4 bytes per frame
 
-    // Priority 1: Streamed TTS voice audio from 16 kHz mono ring buffer (upsampled to 44.1 kHz stereo)
+    // Priority 1: Streamed TTS voice audio from 16 kHz mono ring buffer (linear-interpolated to 44.1 kHz stereo)
     uint32_t avail = s_pcm_head - s_pcm_tail;
-    if (avail > 0) {
+    if (!s_pcm_playing && (avail >= PCM_PREFILL_SAMPS || (s_pcm_eof && avail > 0))) {
+        s_pcm_playing = true;
+    }
+    if (s_pcm_playing) {
+        if (avail == 0) {
+            s_pcm_playing = false;
+            s_pcm_eof = false;
+            memset(data, 0, (size_t)len);
+            return len;
+        }
         const float ratio = 16000.0f / 44100.0f;
         for (int i = 0; i < frames; i++) {
             s_resample_acc += ratio;
             while (s_resample_acc >= 1.0f && s_pcm_tail != s_pcm_head) {
-                s_last_sample = s_pcm_ring[s_pcm_tail % PCM_RING_SAMPLES];
+                s_prev_sample = s_curr_sample;
+                s_curr_sample = s_pcm_ring[s_pcm_tail % PCM_RING_SAMPLES];
                 s_pcm_tail++;
                 s_resample_acc -= 1.0f;
             }
-            int16_t s = (s_pcm_tail != s_pcm_head) ? s_last_sample : 0;
+            int16_t s = 0;
+            if (s_pcm_tail != s_pcm_head) {
+                float frac = s_resample_acc;
+                if (frac < 0.0f) frac = 0.0f;
+                if (frac > 1.0f) frac = 1.0f;
+                s = (int16_t)((float)s_prev_sample + ((float)s_curr_sample - (float)s_prev_sample) * frac);
+            }
             pcm[i * 2] = s;
             pcm[i * 2 + 1] = s;
         }
@@ -423,6 +443,21 @@ void bt_audio_play_chime(int freq_hz, int duration_ms)
 bool bt_audio_is_connected(void)
 {
     return s_st.connected;
+}
+
+void bt_audio_pcm_start(void)
+{
+    s_pcm_playing = false;
+    s_pcm_eof = false;
+    s_pcm_tail = s_pcm_head;
+    s_resample_acc = 0.0f;
+    s_prev_sample = 0;
+    s_curr_sample = 0;
+}
+
+void bt_audio_pcm_finish(void)
+{
+    s_pcm_eof = true;
 }
 
 size_t bt_audio_write_pcm16k(const uint8_t *data, size_t len)

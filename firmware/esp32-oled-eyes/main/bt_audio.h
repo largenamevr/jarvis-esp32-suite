@@ -35,5 +35,7 @@ bool bt_audio_connect_saved(void);
 void bt_audio_disconnect(bool forget_saved);
 void bt_audio_play_chime(int freq_hz, int duration_ms);
 size_t bt_audio_write_pcm16k(const uint8_t *data, size_t len);
+void bt_audio_pcm_start(void);
+void bt_audio_pcm_finish(void);
 bool bt_audio_is_connected(void);
 void bt_audio_get_status(bt_audio_status_t *out);

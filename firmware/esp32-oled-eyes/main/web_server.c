@@ -429,7 +429,8 @@ static esp_err_t handle_bt_audio(httpd_req_t *req)
         char rep[32];
         s_cmd_cb("J:STATE speaking", rep, sizeof(rep));
     }
-    uint8_t buf[1024];
+    bt_audio_pcm_start();
+    uint8_t buf[2048];
     int remaining = req->content_len;
     size_t total_written = 0;
     while (remaining > 0) {
@@ -442,6 +443,7 @@ static esp_err_t handle_bt_audio(httpd_req_t *req)
         total_written += bt_audio_write_pcm16k(buf, (size_t)r);
         remaining -= r;
     }
+    bt_audio_pcm_finish();
     if (s_cmd_cb) {
         char rep[32];
         s_cmd_cb("J:AUTO", rep, sizeof(rep));
