@@ -1780,8 +1780,8 @@ const server = http.createServer(async (req, res) => {
         const b = body.backend.trim().toLowerCase();
         config.backend = b;
         if (b === 'antigravity') {
-          if (!body.apiUrl) config.apiUrl = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
-          if (!body.model) config.model = 'gemini-3.5-flash-lite';
+          if (!body.apiUrl) config.apiUrl = 'http://127.0.0.1:4242/v1/chat/completions';
+          if (!body.model) config.model = 'antigravity';
         } else if (b === 'openclaw') {
           if (!body.apiUrl) config.apiUrl = 'http://127.0.0.1:18789/v1/chat/completions';
           if (!body.model) config.model = 'openclaw:main';
@@ -1976,18 +1976,116 @@ const server = http.createServer(async (req, res) => {
           break;
         }
       }
-      const result = await handleChat(userMsg || 'Hello Jarvis', null);
+      const promptText = userMsg || 'Hello Antigravity';
+      const wantAgy = String(body.model || '').toLowerCase().includes('antigravity') || config.backend === 'antigravity';
+      let replyText = '';
+      let usedModel = body.model || 'antigravity';
+
+      if (wantAgy && process.env.ANTIGRAVITY_LS_ADDRESS && process.env.ANTIGRAVITY_CSRF_TOKEN) {
+        try {
+          const lsAddr = process.env.ANTIGRAVITY_LS_ADDRESS;
+          const csrf = process.env.ANTIGRAVITY_CSRF_TOKEN;
+          const headers = {
+            'Content-Type': 'application/json',
+            'Connect-Protocol-Version': '1',
+            'x-antigravity-csrf-token': csrf,
+          };
+          const createBody = {
+            title: `JARVIS R1: ${promptText.slice(0, 48)}`,
+            model: 'flash',
+            tags: ['jarvis-r1'],
+            prompt: [{ text: promptText }],
+          };
+          if (process.env.ANTIGRAVITY_PROJECT_ID) {
+            createBody.projectId = process.env.ANTIGRAVITY_PROJECT_ID;
+          }
+          const cr = await fetch(`http://${lsAddr}/product.v1.ConversationService/CreateConversation`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify(createBody),
+            signal: AbortSignal.timeout(10000),
+          });
+          if (cr.ok) {
+            const cj = await cr.json();
+            const convId = cj?.conversation?.id;
+            if (convId) {
+              // Wait for Antigravity to run and finish its turn (up to 45s)
+              let summary = '';
+              let sawRunning = false;
+              const transcriptPath = path.join(
+                os.homedir(),
+                '.gemini',
+                'antigravity',
+                'brain',
+                convId,
+                '.system_generated',
+                'logs',
+                'transcript.jsonl'
+              );
+              const readModelReply = async () => {
+                if (!existsSync(transcriptPath)) return '';
+                const rawLines = (await fs.readFile(transcriptPath, 'utf8')).trim().split('\n').reverse();
+                for (const ln of rawLines) {
+                  try {
+                    const obj = JSON.parse(ln);
+                    if (obj?.source === 'MODEL') {
+                      const txt = obj?.content || obj?.response || '';
+                      if (typeof txt === 'string' && txt.trim()) return txt.trim();
+                    }
+                  } catch {}
+                }
+                return '';
+              };
+
+              const deadline = Date.now() + 45000;
+              await new Promise((r) => setTimeout(r, 1200));
+              while (Date.now() < deadline) {
+                replyText = await readModelReply();
+                const gr = await fetch(`http://${lsAddr}/product.v1.ConversationService/GetConversation`, {
+                  method: 'POST',
+                  headers,
+                  body: JSON.stringify({ conversationId: convId }),
+                  signal: AbortSignal.timeout(5000),
+                });
+                if (gr.ok) {
+                  const gj = await gr.json();
+                  const state = gj?.state || gj?.conversation?.state || {};
+                  if (state.summary) summary = state.summary;
+                  if (state.runState === 'RUN_STATE_RUNNING') sawRunning = true;
+                  if (state.runState === 'RUN_STATE_IDLE' && (sawRunning || replyText)) break;
+                }
+                await new Promise((r) => setTimeout(r, 700));
+              }
+              if (!replyText) replyText = await readModelReply();
+              if (!replyText) replyText = summary || `Antigravity conversation ${convId.slice(0, 8)} completed.`;
+              usedModel = 'google-antigravity';
+            }
+          }
+        } catch (err) {
+          console.error('Antigravity bridge error:', err.message);
+        }
+      }
+
+      if (!replyText) {
+        if (String(config.apiUrl || '').includes(':4242/v1/chat/completions')) {
+          replyText = 'Google Antigravity session not connected (restart bridge or check Antigravity is open).';
+        } else {
+          const result = await handleChat(promptText, null);
+          replyText = result?.reply || 'Done.';
+        }
+      }
+
       return sendJson(res, 200, {
         id: `chatcmpl-agy-${Date.now()}`,
         object: 'chat.completion',
         created: Math.floor(Date.now() / 1000),
-        model: body.model || 'antigravity',
+        model: usedModel,
         choices: [
           {
             index: 0,
             message: {
               role: 'assistant',
-              content: result?.reply || 'Done.',
+              content: replyText,
             },
             finish_reason: 'stop',
           },
