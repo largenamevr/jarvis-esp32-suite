@@ -81,6 +81,17 @@
 #define TOUCH_HOLD_MS           650
 #define TOUCH_REACTION_MS       3200    // Return smoothly to idle after touch reaction
 
+// Analog 2-Axis Joystick + Arcade Games
+// Wiring: GND -> GND, +5V -> 3V3, SW -> D32 (GPIO32), VRY -> D34 (ADC1_CH6), VRX -> D35 (ADC1_CH7)
+#define JOYSTICK_ENABLE         1
+#define JOYSTICK_SW_GPIO        32
+#define JOYSTICK_VRY_CHANNEL    ADC_CHANNEL_6   // GPIO 34 (D34)
+#define JOYSTICK_VRX_CHANNEL    ADC_CHANNEL_7   // GPIO 35 (D35)
+#define JOYSTICK_INVERT_X       0               // Set to 1 if left/right is reversed
+#define JOYSTICK_INVERT_Y       0               // Set to 1 if up/down is reversed
+#define JOYSTICK_DEADZONE       0.22f
+#define JOYSTICK_HOLD_EXIT_MS   800             // Hold SW 0.8s anytime to exit back to Jarvis Eyes
+
 // Wi-Fi HTTP Bridge & Jarvis-Orb Web UI (works alongside USB Serial)
 #define WIFI_BRIDGE_ENABLE      1
 #define WIFI_BRIDGE_SSID        "YOUR_WIFI_SSID"

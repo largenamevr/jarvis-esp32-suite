@@ -21,6 +21,7 @@
 #include "driver/touch_pad.h"
 #endif
 #include "font5x7.h"
+#include "games.h"
 #if WIFI_BRIDGE_ENABLE
 #include "ai_agent.h"
 #include "web_server.h"
@@ -566,6 +567,14 @@ static void jarvis_handle_line_reply(char *line, jarvis_ctrl_t *ctrl, int64_t no
         }
         ctrl->has_gaze_override = false;
         if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:OK %s\n", eye_mode_name(next));
+    } else if (strncmp(cmd, "GAME ", 5) == 0) {
+        const char *g = cmd + 5;
+        if (strcmp(g, "menu") == 0) games_open(GAME_SCREEN_MENU, now_ms);
+        else if (strcmp(g, "snake") == 0) games_open(GAME_SCREEN_SNAKE, now_ms);
+        else if (strcmp(g, "pong") == 0) games_open(GAME_SCREEN_PONG, now_ms);
+        else if (strcmp(g, "dodge") == 0 || strcmp(g, "dodger") == 0) games_open(GAME_SCREEN_DODGER, now_ms);
+        else games_open(GAME_SCREEN_NONE, now_ms);
+        if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:OK game %s\n", games_active_name());
     } else if (strncmp(cmd, "GAZE ", 5) == 0) {
         float dx = 0.0f, dy = 0.0f;
         if (sscanf(cmd + 5, "%f %f", &dx, &dy) == 2) {
@@ -1128,6 +1137,10 @@ void app_main(void)
     touch_init(&touch, now_ms);
 #endif
 
+#if JOYSTICK_ENABLE
+    games_init(now_ms);
+#endif
+
     while (1) {
         now_ms = esp_timer_get_time() / 1000;
 
@@ -1137,6 +1150,19 @@ void app_main(void)
 
 #if TOUCH_ENABLE
         touch_poll(&touch, &jarvis, now_ms);
+#endif
+
+        float joy_x = 0.0f, joy_y = 0.0f;
+        bool joy_ok = false;
+        bool game_active = false;
+#if JOYSTICK_ENABLE
+        game_active = games_poll(now_ms, &joy_x, &joy_y, &joy_ok);
+        if (!game_active && joy_ok && (fabsf(joy_x) > 0.35f || fabsf(joy_y) > 0.35f)) {
+            jarvis.gaze_dx = clampf(joy_x * 13.0f, -14.0f, 14.0f);
+            jarvis.gaze_dy = clampf(joy_y * 5.0f, -5.0f, 5.0f);
+            jarvis.has_gaze_override = true;
+            jarvis.last_rx_ms = now_ms;
+        }
 #endif
 
 #if JARVIS_SERIAL_ENABLE
@@ -1282,24 +1308,28 @@ void app_main(void)
         if (s_web_lock) xSemaphoreTake(s_web_lock, pdMS_TO_TICKS(20));
 #endif
         fb_clear();
+        if (game_active) {
+            games_render(s_fb, now_ms);
+        } else {
 #if BUTTON_ENABLE
-        if (now_ms < s_stats_until_ms) {
-            draw_stats_hud(oled_addr);
-        } else if (blinking && !wink_right && left_cur.h < 6.0f && right_cur.h < 6.0f) {
-            // Iconic Cozmo continuous thin-line blink (high/low)
-            draw_cozmo_blink_line(&left_cur, &right_cur);
-        } else {
-            draw_eye(&left_cur, false);
-            draw_eye(&right_cur, true);
-        }
+            if (now_ms < s_stats_until_ms) {
+                draw_stats_hud(oled_addr);
+            } else if (blinking && !wink_right && left_cur.h < 6.0f && right_cur.h < 6.0f) {
+                // Iconic Cozmo continuous thin-line blink (high/low)
+                draw_cozmo_blink_line(&left_cur, &right_cur);
+            } else {
+                draw_eye(&left_cur, false);
+                draw_eye(&right_cur, true);
+            }
 #else
-        if (blinking && !wink_right && left_cur.h < 6.0f && right_cur.h < 6.0f) {
-            draw_cozmo_blink_line(&left_cur, &right_cur);
-        } else {
-            draw_eye(&left_cur, false);
-            draw_eye(&right_cur, true);
-        }
+            if (blinking && !wink_right && left_cur.h < 6.0f && right_cur.h < 6.0f) {
+                draw_cozmo_blink_line(&left_cur, &right_cur);
+            } else {
+                draw_eye(&left_cur, false);
+                draw_eye(&right_cur, true);
+            }
 #endif
+        }
 #if WIFI_BRIDGE_ENABLE
         if (s_web_lock) xSemaphoreGive(s_web_lock);
 #endif
