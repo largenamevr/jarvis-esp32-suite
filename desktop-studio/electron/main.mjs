@@ -52,7 +52,7 @@ async function createWindow() {
     minWidth: 960,
     minHeight: 640,
     title: 'JARVIS R1 // Studio',
-    backgroundColor: '#080808',
+    backgroundColor: '#000000',
     autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
