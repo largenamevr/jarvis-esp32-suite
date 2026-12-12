@@ -1,24 +1,50 @@
 {
   "name": "jarvis-r1-mobile",
   "version": "1.0.0",
-  "main": "node_modules/expo/AppEntry.js",
+  "description": "Full-color Rabbit R1 inspired companion app for ESP32, Gemini, OpenClaw & Hermes",
+  "homepage": "https://github.com/largenamevr/jarvis-esp32-suite",
+  "author": {
+    "name": "Aiden",
+    "email": "largenamevr@users.noreply.github.com"
+  },
+  "main": "electron/main.cjs",
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "web": "expo start --web"
+    "web:build": "vite build",
+    "electron:dev": "vite build && electron .",
+    "electron:build": "vite build && electron-builder"
   },
   "dependencies": {
-    "@react-native-async-storage/async-storage": "2.1.2",
-    "expo": "~53.0.0",
-    "expo-status-bar": "~2.2.3",
-    "react": "19.0.0",
-    "react-native": "0.79.2",
-    "react-native-safe-area-context": "5.4.0",
-    "react-native-svg": "15.11.2"
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-native-web": "^0.19.13"
   },
   "devDependencies": {
-    "@babel/core": "^7.25.2"
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8",
+    "vite": "^6.3.5"
+  },
+  "build": {
+    "appId": "com.jarvis.r1mobile",
+    "productName": "JARVIS R1",
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "linux": {
+      "target": ["AppImage", "deb"],
+      "category": "Utility"
+    },
+    "win": {
+      "target": ["portable"]
+    },
+    "mac": {
+      "target": ["zip"]
+    }
   },
   "private": true
 }
