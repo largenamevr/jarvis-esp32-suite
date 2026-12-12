@@ -36,6 +36,7 @@ static const char *TAG = "oled_eyes";
 static i2c_master_bus_handle_t s_i2c_bus = NULL;
 static i2c_master_dev_handle_t s_oled_dev = NULL;
 static uint8_t s_fb[OLED_BUF_SIZE];
+static volatile bool s_usb_fb_stream = false;
 static uint8_t s_tx_buf[OLED_BUF_SIZE + 1];
 
 static esp_err_t ssd1306_write_cmds(const uint8_t *cmds, size_t len)
@@ -520,6 +521,18 @@ static void jarvis_handle_line_reply(char *line, jarvis_ctrl_t *ctrl, int64_t no
 
     if (strcmp(cmd, "PING") == 0) {
         if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:PONG esp32-oled-eyes\n");
+    } else if (strncmp(cmd, "BAUD ", 5) == 0) {
+        int baud = atoi(cmd + 5);
+        if (baud == 115200 || baud == 460800 || baud == 921600) {
+#if JARVIS_SERIAL_ENABLE
+            uart_wait_tx_done(JARVIS_UART_PORT, pdMS_TO_TICKS(50));
+            uart_set_baudrate(JARVIS_UART_PORT, (uint32_t)baud);
+#endif
+            if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:OK baud=%d\n", baud);
+        }
+    } else if (strncmp(cmd, "STREAM ", 7) == 0) {
+        s_usb_fb_stream = (atoi(cmd + 7) != 0);
+        if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:OK stream=%d\n", s_usb_fb_stream ? 1 : 0);
     } else if (strcmp(cmd, "FB") == 0) {
         // Fast RLE-hex dump of the exact 1024-byte physical OLED framebuffer (heap-allocated, 0 static DRAM)
         static const char HEX[] = "0123456789ABCDEF";
@@ -1604,7 +1617,19 @@ static void oled_main_task(void *arg)
 #if WIFI_BRIDGE_ENABLE
             s_shared_oled_ok = true;
 #endif
-        } else if (!display_ok && now_ms >= reinit_ms) {
+        }
+#if JARVIS_SERIAL_ENABLE
+        if (s_usb_fb_stream) {
+            size_t free_tx = 0;
+            uart_get_tx_buffer_free_size(JARVIS_UART_PORT, &free_tx);
+            if (free_tx >= (4 + OLED_BUF_SIZE)) {
+                static const uint8_t magic[4] = {0xAA, 0x55, 0xF0, 0x0F};
+                uart_write_bytes(JARVIS_UART_PORT, (const char *)magic, 4);
+                uart_write_bytes(JARVIS_UART_PORT, (const char *)s_fb, OLED_BUF_SIZE);
+            }
+        }
+#endif
+        if (err != ESP_OK && !display_ok && now_ms >= reinit_ms) {
             // If user plugs in the OLED after boot, auto-initialize it!
             reinit_ms = now_ms + 3000;
             if (i2c_master_probe(s_i2c_bus, oled_addr, 30) == ESP_OK) {

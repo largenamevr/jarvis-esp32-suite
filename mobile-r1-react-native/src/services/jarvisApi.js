@@ -101,6 +101,37 @@ export function usbConnect(deviceId = 0) {
   return false;
 }
 
+export function usbSetStream(on) {
+  try {
+    if (typeof window !== 'undefined' && window.JarvisUSB && typeof window.JarvisUSB.setStream === 'function') {
+      window.JarvisUSB.setStream(Boolean(on));
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
+export function usbGetFrameSeq() {
+  try {
+    if (typeof window !== 'undefined' && window.JarvisUSB && typeof window.JarvisUSB.getFrameSeq === 'function') {
+      return Number(window.JarvisUSB.getFrameSeq() || 0);
+    }
+  } catch {}
+  return 0;
+}
+
+export function usbReadLatestFb() {
+  try {
+    if (typeof window !== 'undefined' && window.JarvisUSB && typeof window.JarvisUSB.getLastFb === 'function') {
+      const raw = String(window.JarvisUSB.getLastFb() || '');
+      if (raw.startsWith('B64:')) return decodeBase64Fb(raw.slice(4));
+      if (raw.startsWith('RLE:')) return decodeRleFbHex(raw.slice(4));
+      return decodeRleFbHex(raw);
+    }
+  } catch {}
+  return null;
+}
+
 export function usbDisconnect() {
   try {
     if (typeof window !== 'undefined' && window.JarvisUSB && typeof window.JarvisUSB.disconnect === 'function') {

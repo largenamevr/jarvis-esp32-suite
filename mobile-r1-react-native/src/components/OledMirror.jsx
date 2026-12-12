@@ -1,7 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { COLORS } from '../theme';
-import { esp32FetchFb } from '../services/jarvisApi';
+import {
+  esp32FetchFb,
+  usbGetFrameSeq,
+  usbGetStatus,
+  usbReadLatestFb,
+  usbSetStream,
+} from '../services/jarvisApi';
 
 const THEMES = [
   { id: 'orange', label: 'R1 ORANGE', r: 255, g: 88, b: 16, hex: '#FF5810' },
@@ -14,46 +20,101 @@ export default function OledMirror({ esp32Url, accentColor = COLORS.orange }) {
   const [themeIdx, setThemeIdx] = useState(0);
   const [transport, setTransport] = useState('connecting');
   const [hasFrame, setHasFrame] = useState(false);
+  const [fps, setFps] = useState(0);
 
   const theme = THEMES[themeIdx];
 
   useEffect(() => {
     let alive = true;
     let timer = null;
+    let rafId = null;
+    let lastSeq = -1;
+    let streamEnabled = false;
+    let frameCount = 0;
+    let fpsStart = performance.now();
 
-    const tick = async () => {
+    const blit = (fb) => {
+      if (!fb || !canvasRef.current) return;
+      const ctx = canvasRef.current.getContext('2d');
+      if (!ctx) return;
+      const img = ctx.createImageData(128, 64);
+      const d = img.data;
+      const tr = theme.r;
+      const tg = theme.g;
+      const tb = theme.b;
+      for (let y = 0; y < 64; y++) {
+        const page = y >> 3;
+        const bit = 1 << (y & 7);
+        const rowBase = y * 128;
+        const pageBase = page * 128;
+        for (let x = 0; x < 128; x++) {
+          const on = (fb[x + pageBase] & bit) !== 0;
+          const idx = (rowBase + x) * 4;
+          d[idx] = on ? tr : 4;
+          d[idx + 1] = on ? tg : 4;
+          d[idx + 2] = on ? tb : 6;
+          d[idx + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      setHasFrame(true);
+      frameCount++;
+      const now = performance.now();
+      if (now - fpsStart >= 1000) {
+        setFps(Math.round((frameCount * 1000) / (now - fpsStart)));
+        frameCount = 0;
+        fpsStart = now;
+      }
+    };
+
+    // High-speed 60 FPS VSync loop when USB OTG binary stream is active
+    const rafLoop = () => {
       if (!alive) return;
+      const ust = usbGetStatus();
+      if (ust.connected) {
+        if (!streamEnabled) {
+          streamEnabled = true;
+          usbSetStream(true);
+          setTransport('usb');
+        }
+        const seq = usbGetFrameSeq();
+        if (seq !== lastSeq && seq > 0) {
+          lastSeq = seq;
+          const fb = usbReadLatestFb();
+          if (fb) blit(fb);
+        }
+        rafId = requestAnimationFrame(rafLoop);
+      } else {
+        streamEnabled = false;
+        tickFallback();
+      }
+    };
+
+    // Bluetooth SPP / Wi-Fi fallback polling loop
+    const tickFallback = async () => {
+      if (!alive) return;
+      if (usbGetStatus().connected) {
+        rafId = requestAnimationFrame(rafLoop);
+        return;
+      }
       const { fb, transport: tr } = await esp32FetchFb(esp32Url);
       if (!alive) return;
       setTransport(tr);
-      if (fb && canvasRef.current) {
-        const ctx = canvasRef.current.getContext('2d');
-        if (ctx) {
-          const img = ctx.createImageData(128, 64);
-          const d = img.data;
-          for (let y = 0; y < 64; y++) {
-            const page = y >> 3;
-            const bit = 1 << (y & 7);
-            for (let x = 0; x < 128; x++) {
-              const on = (fb[x + page * 128] & bit) !== 0;
-              const idx = (y * 128 + x) * 4;
-              d[idx] = on ? theme.r : 4;
-              d[idx + 1] = on ? theme.g : 4;
-              d[idx + 2] = on ? theme.b : 6;
-              d[idx + 3] = 255;
-            }
-          }
-          ctx.putImageData(img, 0, 0);
-          setHasFrame(true);
-        }
-      }
-      timer = setTimeout(tick, tr === 'usb' ? 155 : tr === 'bluetooth' ? 110 : tr === 'wifi' ? 120 : 900);
+      if (fb) blit(fb);
+      timer = setTimeout(tickFallback, tr === 'bluetooth' ? 110 : tr === 'wifi' ? 120 : 900);
     };
 
-    tick();
+    if (usbGetStatus().connected) {
+      rafId = requestAnimationFrame(rafLoop);
+    } else {
+      tickFallback();
+    }
+
     return () => {
       alive = false;
       if (timer) clearTimeout(timer);
+      if (rafId) cancelAnimationFrame(rafId);
+      if (streamEnabled) usbSetStream(false);
     };
   }, [esp32Url, theme.r, theme.g, theme.b]);
 
@@ -104,7 +165,7 @@ export default function OledMirror({ esp32Url, accentColor = COLORS.orange }) {
           />
           <Text style={styles.pillText}>
             {transport === 'usb'
-              ? 'LIVE USB MIRROR'
+              ? `USB ${fps > 0 ? `${fps} FPS` : '60 FPS'}`
               : transport === 'bluetooth'
               ? 'LIVE BT MIRROR'
               : transport === 'wifi'

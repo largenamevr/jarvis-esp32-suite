@@ -27,6 +27,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.util.Base64;
 import android.view.KeyEvent;
 import android.view.Window;
 import android.webkit.JavascriptInterface;
@@ -67,6 +68,7 @@ public class MainActivity extends Activity {
     private volatile int usbVid = 0;
     private volatile int usbPid = 0;
     private volatile String lastUsbFb = "";
+    private volatile long usbFrameSeq = 0;
     private boolean usbReceiverRegistered = false;
 
     private final BroadcastReceiver usbReceiver = new BroadcastReceiver() {
@@ -309,11 +311,18 @@ public class MainActivity extends Activity {
     }
 
     private void closeUsb() {
+        if (usbConnected && usbConn != null && usbOut != null) {
+            try {
+                byte[] stop = "J:STREAM 0\nJ:BAUD 115200\n".getBytes(StandardCharsets.UTF_8);
+                usbConn.bulkTransfer(usbOut, stop, stop.length, 120);
+            } catch (Throwable ignored) {}
+        }
         usbConnected = false;
         usbName = "";
         usbVid = 0;
         usbPid = 0;
         lastUsbFb = "";
+        usbFrameSeq = 0;
         try {
             if (usbConn != null && usbIntf != null) usbConn.releaseInterface(usbIntf);
         } catch (Throwable ignored) {}
@@ -350,36 +359,44 @@ public class MainActivity extends Activity {
         return "USB-UART";
     }
 
-    private void configureUsbSerial115200(UsbDeviceConnection conn, int vid, int intfIdx) {
+    private void configureUsbSerialBaud(UsbDeviceConnection conn, int vid, int intfIdx, int baudRate) {
+        byte b0 = (byte) (baudRate & 0xFF);
+        byte b1 = (byte) ((baudRate >> 8) & 0xFF);
+        byte b2 = (byte) ((baudRate >> 16) & 0xFF);
+        byte b3 = (byte) ((baudRate >> 24) & 0xFF);
         if (vid == 0x10C4) {
             // Silicon Labs CP2102 / CP2104 (standard ESP32 DevKit v1)
             conn.controlTransfer(0x41, 0x00, 0x0001, intfIdx, null, 0, 500); // IFC_ENABLE = 1
-            byte[] baud = new byte[] { (byte) 0x00, (byte) 0xC2, (byte) 0x01, (byte) 0x00 }; // 115200 LE
+            byte[] baud = new byte[] { b0, b1, b2, b3 };
             conn.controlTransfer(0x41, 0x1E, 0x0000, intfIdx, baud, 4, 500); // SET_BAUDRATE
             conn.controlTransfer(0x41, 0x03, 0x0800, intfIdx, null, 0, 500); // 8N1
             conn.controlTransfer(0x41, 0x07, 0x0300, intfIdx, null, 0, 500); // DTR=0, RTS=0
         } else if (vid == 0x1A86) {
             // WCH CH340 / CH341
-            conn.controlTransfer(0x40, 0xA1, 0x0000, 0x0000, null, 0, 500); // init
-            conn.controlTransfer(0x40, 0x9A, 0x1312, 0xCC03, null, 0, 500); // 115200 baud
-            conn.controlTransfer(0x40, 0x9A, 0x0F2C, 0x0008, null, 0, 500); // divisor
-            conn.controlTransfer(0x40, 0x9A, 0x2518, 0x00C3, null, 0, 500); // 8N1
-            conn.controlTransfer(0x40, 0xA4, 0x00FF, 0x0000, null, 0, 500); // DTR/RTS inactive
+            conn.controlTransfer(0x40, 0xA1, 0x0000, 0x0000, null, 0, 500);
+            if (baudRate == 921600) {
+                conn.controlTransfer(0x40, 0x9A, 0x1312, 0xF303, null, 0, 500);
+                conn.controlTransfer(0x40, 0x9A, 0x0F2C, 0x0007, null, 0, 500);
+            } else {
+                conn.controlTransfer(0x40, 0x9A, 0x1312, 0xCC03, null, 0, 500);
+                conn.controlTransfer(0x40, 0x9A, 0x0F2C, 0x0008, null, 0, 500);
+            }
+            conn.controlTransfer(0x40, 0x9A, 0x2518, 0x00C3, null, 0, 500);
+            conn.controlTransfer(0x40, 0xA4, 0x00FF, 0x0000, null, 0, 500);
         } else if (vid == 0x0403) {
             // FTDI FT232R
-            conn.controlTransfer(0x40, 0x00, 0x0000, intfIdx, null, 0, 500); // reset
-            conn.controlTransfer(0x40, 0x03, 0x001A, intfIdx, null, 0, 500); // 115200 baud
-            conn.controlTransfer(0x40, 0x04, 0x0008, intfIdx, null, 0, 500); // 8N1
+            conn.controlTransfer(0x40, 0x00, 0x0000, intfIdx, null, 0, 500);
+            if (baudRate == 921600) {
+                conn.controlTransfer(0x40, 0x03, 0x8003, intfIdx, null, 0, 500);
+            } else {
+                conn.controlTransfer(0x40, 0x03, 0x001A, intfIdx, null, 0, 500);
+            }
+            conn.controlTransfer(0x40, 0x04, 0x0008, intfIdx, null, 0, 500);
         } else {
             // Standard USB CDC-ACM (ESP32-S3 / C3 native USB, etc.)
-            byte[] lineCoding = new byte[] {
-                (byte) 0x00, (byte) 0xC2, (byte) 0x01, (byte) 0x00, // 115200 LE
-                0x00, // 1 stop bit
-                0x00, // no parity
-                0x08  // 8 data bits
-            };
-            conn.controlTransfer(0x21, 0x20, 0x0000, intfIdx, lineCoding, 7, 500); // SET_LINE_CODING
-            conn.controlTransfer(0x21, 0x22, 0x0000, intfIdx, null, 0, 500);       // SET_CONTROL_LINE_STATE
+            byte[] lineCoding = new byte[] { b0, b1, b2, b3, 0x00, 0x00, 0x08 };
+            conn.controlTransfer(0x21, 0x20, 0x0000, intfIdx, lineCoding, 7, 500);
+            conn.controlTransfer(0x21, 0x22, 0x0000, intfIdx, null, 0, 500);
         }
     }
 
@@ -437,7 +454,14 @@ public class MainActivity extends Activity {
                 return;
             }
 
-            configureUsbSerial115200(conn, dev.getVendorId(), intfIdx);
+            // Negotiate 921600 baud (8x faster -> 60 FPS raw binary OLED mirror!)
+            configureUsbSerialBaud(conn, dev.getVendorId(), intfIdx, 115200);
+            try {
+                byte[] upgrade = "J:BAUD 921600\n".getBytes(StandardCharsets.UTF_8);
+                conn.bulkTransfer(epOut, upgrade, upgrade.length, 200);
+                Thread.sleep(45);
+            } catch (Throwable ignored) {}
+            configureUsbSerialBaud(conn, dev.getVendorId(), intfIdx, 921600);
 
             usbConn = conn;
             usbIntf = dataIntf;
@@ -450,30 +474,61 @@ public class MainActivity extends Activity {
             usbName = (prod != null && !prod.isEmpty()) ? prod : (usbChipLabel(usbVid) + " OTG");
             usbConnected = true;
             lastUsbFb = "";
+            usbFrameSeq = 0;
             notifyJsUsbStatus("");
 
-            // Background USB bulk-IN reader thread for J:FB / J:FB64 lines
+            // High-speed 921600-baud USB bulk-IN reader thread for 60 FPS binary frames (0xAA 0x55 0xF0 0x0F + 1024B)
             final UsbDeviceConnection rConn = conn;
             final UsbEndpoint rIn = epIn;
             new Thread(() -> {
-                byte[] buf = new byte[512];
-                StringBuilder sb = new StringBuilder(4200);
+                byte[] buf = new byte[2048];
+                byte[] binFrame = new byte[1024];
+                final byte[] MAGIC = new byte[] { (byte) 0xAA, (byte) 0x55, (byte) 0xF0, (byte) 0x0F };
+                int syncIdx = 0;
+                boolean inBin = false;
+                int binPos = 0;
+                StringBuilder sb = new StringBuilder(1600);
                 while (usbConnected) {
-                    int n = rConn.bulkTransfer(rIn, buf, buf.length, 250);
+                    int n = rConn.bulkTransfer(rIn, buf, buf.length, 40);
                     if (n > 0) {
                         for (int i = 0; i < n; i++) {
-                            char c = (char) (buf[i] & 0xFF);
+                            byte b = buf[i];
+                            if (inBin) {
+                                binFrame[binPos++] = b;
+                                if (binPos == 1024) {
+                                    lastUsbFb = "B64:" + Base64.encodeToString(binFrame, Base64.NO_WRAP);
+                                    usbFrameSeq++;
+                                    inBin = false;
+                                    syncIdx = 0;
+                                    binPos = 0;
+                                }
+                                continue;
+                            }
+                            if (b == MAGIC[syncIdx]) {
+                                syncIdx++;
+                                if (syncIdx == 4) {
+                                    inBin = true;
+                                    binPos = 0;
+                                    sb.setLength(0);
+                                }
+                                continue;
+                            } else {
+                                syncIdx = (b == MAGIC[0]) ? 1 : 0;
+                            }
+                            char c = (char) (b & 0xFF);
                             if (c == '\n' || c == '\r') {
                                 if (sb.length() > 0) {
                                     String line = sb.toString();
                                     sb.setLength(0);
                                     if (line.startsWith("J:FB64 ")) {
                                         lastUsbFb = "B64:" + line.substring(7).trim();
+                                        usbFrameSeq++;
                                     } else if (line.startsWith("J:FB ")) {
                                         lastUsbFb = "RLE:" + line.substring(5).trim();
+                                        usbFrameSeq++;
                                     }
                                 }
-                            } else if (sb.length() < 4200) {
+                            } else if (sb.length() < 1600) {
                                 sb.append(c);
                             } else {
                                 sb.setLength(0);
@@ -592,6 +647,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String getLastFb() {
             return lastUsbFb != null ? lastUsbFb : "";
+        }
+
+        @JavascriptInterface
+        public long getFrameSeq() {
+            return usbFrameSeq;
+        }
+
+        @JavascriptInterface
+        public void setStream(final boolean on) {
+            send(on ? "J:STREAM 1" : "J:STREAM 0");
         }
     }
 
