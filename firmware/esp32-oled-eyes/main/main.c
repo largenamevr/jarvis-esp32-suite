@@ -751,10 +751,17 @@ static void button_poll(button_state_t *btn, jarvis_ctrl_t *ctrl, int64_t now_ms
             }
         } else {
             if (!btn->hold_fired) {
-                bool consumed = r1_os_on_button_press(now_ms);
-                if (!consumed) {
-                    button_emit("press");
-                    ctrl->trigger_wink = true;
+                r1_card_t cur = r1_os_get_card();
+                if (cur == R1_CARD_DLAM) {
+                    r1_os_dlam_next_item();
+                } else if (cur == R1_CARD_BT) {
+                    r1_os_bt_next_item();
+                } else {
+                    bool consumed = r1_os_on_button_press(now_ms);
+                    if (!consumed) {
+                        button_emit("press");
+                        ctrl->trigger_wink = true;
+                    }
                 }
             }
             button_emit("up");

@@ -79,9 +79,8 @@
 #define NAV_DEBOUNCE_MS         15
 #define NAV_HOLD_MS             550
 
-// Capacitive Touch Reaction on D4 (GPIO 4 = TOUCH_PAD_NUM0)
-// Tap D4 to pet/poke the R1 Rabbit Buddy; hold D4 (0.65s) to flip R1 OS cards!
-#define TOUCH_ENABLE            1
+// Capacitive Touch Reaction on D4 (disabled when nothing is wired to D4)
+#define TOUCH_ENABLE            0
 #define TOUCH_PAD_CHANNEL       TOUCH_PAD_NUM0
 #define TOUCH_TRIGGER_RATIO     0.82f   // Trigger when capacitance drops reading below 82% of baseline
 #define TOUCH_RELEASE_RATIO     0.90f   // Release hysteresis above 90% of baseline

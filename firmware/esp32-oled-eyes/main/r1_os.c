@@ -632,7 +632,7 @@ static void draw_dlam_card(uint8_t *fb, int64_t now_ms)
             draw_text(fb, 14, y, labels[i], true);
         }
     }
-    draw_text(fb, 2, 56, "D4:NEXT  HOLD R:RUN", true);
+    draw_text(fb, 2, 56, "BOOT:NEXT HOLD R:RUN", true);
 }
 
 // ---------- Card 4: AGENTS HUB (Gemini / Antigravity / OpenClaw / Hermes / Local) ----------
@@ -700,7 +700,7 @@ static void draw_bt_card(uint8_t *fb)
             draw_text(fb, 13, y, labels[idx], true);
         }
     }
-    draw_text(fb, 2, 56, "D4:NEXT  HOLD R:OK", true);
+    draw_text(fb, 2, 56, "BOOT:NEXT  HOLD R:OK", true);
 }
 
 // ---------- Card 6: SYSTEM TELEMETRY ----------
