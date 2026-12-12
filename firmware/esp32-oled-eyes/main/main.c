@@ -22,6 +22,7 @@
 #endif
 #include "font5x7.h"
 #include "r1_os.h"
+#include "bt_audio.h"
 #if WIFI_BRIDGE_ENABLE
 #include "ai_agent.h"
 #include "web_server.h"
@@ -599,7 +600,23 @@ static void jarvis_handle_line_reply(char *line, jarvis_ctrl_t *ctrl, int64_t no
         ctrl->mode = EYE_MODE_HAPPY;
         ctrl->mode_since_ms = now_ms;
         ctrl->last_rx_ms = now_ms;
+        bt_audio_play_chime(988, 160);
         if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:OK dlam_done\n");
+    } else if (strncmp(cmd, "BT ", 3) == 0) {
+        const char *sub = cmd + 3;
+        if (strcmp(sub, "scan") == 0) {
+            bt_audio_start_scan();
+            r1_os_set_card(R1_CARD_BT, now_ms);
+        } else if (strncmp(sub, "connect ", 8) == 0) {
+            bt_audio_connect_mac(sub + 8, NULL);
+        } else if (strcmp(sub, "disconnect") == 0) {
+            bt_audio_disconnect(false);
+        } else if (strcmp(sub, "forget") == 0) {
+            bt_audio_disconnect(true);
+        } else if (strcmp(sub, "chime") == 0) {
+            bt_audio_play_chime(880, 180);
+        }
+        if (reply_buf && reply_len > 0) snprintf(reply_buf, reply_len, "J:OK bt\n");
     } else if (strncmp(cmd, "GAZE ", 5) == 0) {
         float dx = 0.0f, dy = 0.0f;
         if (sscanf(cmd + 5, "%f %f", &dx, &dy) == 2) {
@@ -1007,7 +1024,11 @@ static void touch_poll(touch_state_t *ts, jarvis_ctrl_t *ctrl, int64_t now_ms)
             if (r1_os_get_card() == R1_CARD_DLAM) {
                 // On DLAM card, tapping D4 cycles through executable actions!
                 r1_os_dlam_next_item();
+            } else if (r1_os_get_card() == R1_CARD_BT) {
+                // On BT card, tapping D4 cycles through scan / headphones / chime!
+                r1_os_bt_next_item();
             } else {
+                bt_audio_play_chime(740, 85);
                 // Expressive Cozmo / Rabbit touch reactions!
                 if (ts->tap_streak == 1) {
                     ctrl->mode = EYE_MODE_HAPPY;
@@ -1313,6 +1334,9 @@ void app_main(void)
     s_shared_oled_addr = oled_addr;
     web_ui_start(web_cmd_callback, web_snapshot_callback, web_fb_callback);
 #endif
+
+    // Initialize Classic Bluetooth A2DP Headphones alongside Wi-Fi (coexistence)
+    bt_audio_init();
 
 #if BUTTON_ENABLE
     button_state_t button;

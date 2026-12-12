@@ -10,6 +10,7 @@
 
 #include "eyes_config.h"
 #include "font5x7.h"
+#include "bt_audio.h"
 
 // ---------- Framebuffer drawing primitives (128x64 SSD1306) ----------
 static inline void px(uint8_t *fb, int x, int y, bool on)
@@ -233,6 +234,7 @@ static r1_action_cb_t s_action_cb = NULL;
 static int64_t s_reply_set_ms = 0;
 static int s_backend_cycle = 0;
 static int s_dlam_idx = 0;
+static int s_bt_idx = 0;
 static bool s_dlam_running = false;
 static int64_t s_dlam_done_until_ms = 0;
 static char s_dlam_status[96] = "";
@@ -288,6 +290,15 @@ void r1_os_dlam_next_item(void)
     s_dlam_idx = (s_dlam_idx + 1) % 5;
 }
 
+void r1_os_bt_next_item(void)
+{
+    bt_audio_status_t bst;
+    bt_audio_get_status(&bst);
+    int total = 3 + (bst.device_count > 3 ? 3 : bst.device_count);
+    if (total < 3) total = 3;
+    s_bt_idx = (s_bt_idx + 1) % total;
+}
+
 void r1_os_dlam_set_status(const char *status, bool active, int64_t now_ms)
 {
     s_dlam_running = active;
@@ -320,6 +331,18 @@ bool r1_os_on_button_press(int64_t now_ms)
         };
         r1_os_dlam_set_status("LAUNCHING DLAM...", true, now_ms);
         if (s_action_cb) s_action_cb("dlam", dlam_ids[s_dlam_idx]);
+        return true;
+    }
+    if (s_card == R1_CARD_BT) {
+        if (s_bt_idx == 0) {
+            bt_audio_start_scan();
+        } else if (s_bt_idx == 1) {
+            bt_audio_play_chime(880, 180);
+        } else if (s_bt_idx == 2) {
+            bt_audio_disconnect(true);
+        } else {
+            bt_audio_connect_index(s_bt_idx - 3);
+        }
         return true;
     }
     if (s_card == R1_CARD_AGENTS) {
@@ -634,7 +657,53 @@ static void draw_agents_card(uint8_t *fb, const r1_frame_ctx_t *ctx)
     draw_text(fb, 2, 56, "L/R:CARD  HOLD R:SEL", true);
 }
 
-// ---------- Card 4: SYSTEM TELEMETRY ----------
+// ---------- Card 5: BLUETOOTH HEADPHONES PAIRING ----------
+static void draw_bt_card(uint8_t *fb)
+{
+    bt_audio_status_t bst;
+    bt_audio_get_status(&bst);
+
+    // Top status line
+    char top[24];
+    if (bst.connected) {
+        snprintf(top, sizeof(top), "BT:%.17s", bst.connected_name);
+    } else if (bst.connecting) {
+        snprintf(top, sizeof(top), "BT:PAIRING...");
+    } else if (bst.scanning) {
+        snprintf(top, sizeof(top), "BT:SCANNING (%d)", bst.device_count);
+    } else if (bst.saved_name[0]) {
+        snprintf(top, sizeof(top), "SAVED:%.14s", bst.saved_name);
+    } else {
+        snprintf(top, sizeof(top), "BT HEADPHONES");
+    }
+    draw_text(fb, 2, 2, top, true);
+
+    char labels[6][22];
+    int total = 3;
+    strcpy(labels[0], bst.scanning ? "SCANNING..." : "SCAN HEADPHONES");
+    strcpy(labels[1], "TEST CHIME");
+    strcpy(labels[2], "FORGET / DISCONN");
+    for (int i = 0; i < bst.device_count && i < 3; i++) {
+        snprintf(labels[total++], 22, "PAIR:%.15s", bst.devices[i].name);
+    }
+    if (s_bt_idx >= total) s_bt_idx = 0;
+
+    int start = (s_bt_idx >= 4) ? (s_bt_idx - 3) : 0;
+    for (int row = 0; row < 4 && (start + row) < total; row++) {
+        int idx = start + row;
+        int y = 14 + row * 10;
+        if (idx == s_bt_idx) {
+            fill_round_rect(fb, 2, y - 1, 124, 9, 2, true);
+            draw_text(fb, 5, y, ">", false);
+            draw_text(fb, 13, y, labels[idx], false);
+        } else {
+            draw_text(fb, 13, y, labels[idx], true);
+        }
+    }
+    draw_text(fb, 2, 56, "D4:NEXT  HOLD R:OK", true);
+}
+
+// ---------- Card 6: SYSTEM TELEMETRY ----------
 static void draw_system_card(uint8_t *fb, const r1_frame_ctx_t *ctx)
 {
     char line[32];
@@ -686,6 +755,10 @@ bool r1_os_render(uint8_t *fb, int64_t now_ms, const r1_frame_ctx_t *ctx)
 
         case R1_CARD_AGENTS:
             draw_agents_card(fb, ctx);
+            return true;
+
+        case R1_CARD_BT:
+            draw_bt_card(fb);
             return true;
 
         case R1_CARD_SYSTEM:

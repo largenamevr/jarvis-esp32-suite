@@ -1,5 +1,6 @@
 #include "web_server.h"
 #include "ai_agent.h"
+#include "bt_audio.h"
 #include "eyes_config.h"
 #include "web_ui_html.h"
 
@@ -319,12 +320,110 @@ static esp_err_t handle_reboot(httpd_req_t *req)
     return ESP_OK;
 }
 
+static esp_err_t handle_bt_status(httpd_req_t *req)
+{
+    add_cors_headers(req);
+    httpd_resp_set_type(req, "application/json");
+    bt_audio_status_t bst;
+    bt_audio_get_status(&bst);
+    cJSON *root = cJSON_CreateObject();
+    cJSON_AddBoolToObject(root, "ok", true);
+    cJSON_AddBoolToObject(root, "initialized", bst.initialized);
+    cJSON_AddBoolToObject(root, "scanning", bst.scanning);
+    cJSON_AddBoolToObject(root, "connected", bst.connected);
+    cJSON_AddBoolToObject(root, "connecting", bst.connecting);
+    cJSON_AddStringToObject(root, "connected_name", bst.connected_name);
+    cJSON_AddStringToObject(root, "connected_mac", bst.connected_mac);
+    cJSON_AddStringToObject(root, "saved_name", bst.saved_name);
+    cJSON_AddStringToObject(root, "saved_mac", bst.saved_mac);
+    cJSON *devs = cJSON_AddArrayToObject(root, "devices");
+    for (int i = 0; i < bst.device_count; i++) {
+        cJSON *d = cJSON_CreateObject();
+        cJSON_AddStringToObject(d, "name", bst.devices[i].name);
+        cJSON_AddStringToObject(d, "mac", bst.devices[i].mac_str);
+        cJSON_AddNumberToObject(d, "rssi", bst.devices[i].rssi);
+        cJSON_AddItemToArray(devs, d);
+    }
+    char *js = cJSON_PrintUnformatted(root);
+    cJSON_Delete(root);
+    esp_err_t err = httpd_resp_sendstr(req, js ? js : "{\"ok\":false}");
+    free(js);
+    return err;
+}
+
+static esp_err_t handle_bt_scan(httpd_req_t *req)
+{
+    add_cors_headers(req);
+    httpd_resp_set_type(req, "application/json");
+    bool ok = bt_audio_start_scan();
+    return httpd_resp_sendstr(req, ok ? "{\"ok\":true,\"scanning\":true}" : "{\"ok\":false}");
+}
+
+static esp_err_t handle_bt_connect(httpd_req_t *req)
+{
+    add_cors_headers(req);
+    httpd_resp_set_type(req, "application/json");
+    char body[256] = {0};
+    int total = req->content_len;
+    if (total > 0 && total < (int)sizeof(body)) {
+        int rec = 0;
+        while (rec < total) {
+            int r = httpd_req_recv(req, body + rec, total - rec);
+            if (r <= 0) break;
+            rec += r;
+        }
+        body[rec] = '\0';
+    }
+    cJSON *root = cJSON_Parse(body);
+    bool ok = false;
+    if (root) {
+        cJSON *mac = cJSON_GetObjectItem(root, "mac");
+        cJSON *name = cJSON_GetObjectItem(root, "name");
+        if (cJSON_IsString(mac) && mac->valuestring[0]) {
+            ok = bt_audio_connect_mac(mac->valuestring, cJSON_IsString(name) ? name->valuestring : NULL);
+        }
+        cJSON_Delete(root);
+    }
+    return httpd_resp_sendstr(req, ok ? "{\"ok\":true,\"connecting\":true}" : "{\"ok\":false,\"error\":\"mac required\"}");
+}
+
+static esp_err_t handle_bt_disconnect(httpd_req_t *req)
+{
+    add_cors_headers(req);
+    httpd_resp_set_type(req, "application/json");
+    char body[128] = {0};
+    int total = req->content_len;
+    bool forget = false;
+    if (total > 0 && total < (int)sizeof(body)) {
+        int rec = httpd_req_recv(req, body, total);
+        if (rec > 0) {
+            body[rec] = '\0';
+            cJSON *root = cJSON_Parse(body);
+            if (root) {
+                cJSON *f = cJSON_GetObjectItem(root, "forget");
+                if (cJSON_IsBool(f)) forget = cJSON_IsTrue(f);
+                cJSON_Delete(root);
+            }
+        }
+    }
+    bt_audio_disconnect(forget);
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
+static esp_err_t handle_bt_chime(httpd_req_t *req)
+{
+    add_cors_headers(req);
+    httpd_resp_set_type(req, "application/json");
+    bt_audio_play_chime(880, 180);
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
+}
+
 static void start_http_server(void)
 {
     if (s_httpd != NULL) return;
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = WIFI_BRIDGE_HTTP_PORT;
-    cfg.max_uri_handlers = 14;
+    cfg.max_uri_handlers = 20;
     cfg.max_open_sockets = 5;
     cfg.lru_purge_enable = true;
     cfg.stack_size = 10240;
@@ -335,18 +434,23 @@ static void start_http_server(void)
     }
 
     const httpd_uri_t uris[] = {
-        {.uri = "/",               .method = HTTP_GET,     .handler = handle_root},
-        {.uri = "/api/status",     .method = HTTP_GET,     .handler = handle_status},
-        {.uri = "/api/fb",         .method = HTTP_GET,     .handler = handle_fb},
-        {.uri = "/api/cmd",        .method = HTTP_POST,    .handler = handle_cmd_or_eye},
-        {.uri = "/eye",            .method = HTTP_POST,    .handler = handle_cmd_or_eye},
-        {.uri = "/api/chat",       .method = HTTP_POST,    .handler = handle_chat},
-        {.uri = "/api/chat/clear", .method = HTTP_POST,    .handler = handle_chat_clear},
-        {.uri = "/api/ai/config",  .method = HTTP_POST,    .handler = handle_ai_config},
-        {.uri = "/api/reboot",     .method = HTTP_POST,    .handler = handle_reboot},
-        {.uri = "/api/cmd",        .method = HTTP_OPTIONS, .handler = handle_options},
-        {.uri = "/eye",            .method = HTTP_OPTIONS, .handler = handle_options},
-        {.uri = "/api/chat",       .method = HTTP_OPTIONS, .handler = handle_options},
+        {.uri = "/",                  .method = HTTP_GET,     .handler = handle_root},
+        {.uri = "/api/status",        .method = HTTP_GET,     .handler = handle_status},
+        {.uri = "/api/fb",            .method = HTTP_GET,     .handler = handle_fb},
+        {.uri = "/api/cmd",           .method = HTTP_POST,    .handler = handle_cmd_or_eye},
+        {.uri = "/eye",               .method = HTTP_POST,    .handler = handle_cmd_or_eye},
+        {.uri = "/api/chat",          .method = HTTP_POST,    .handler = handle_chat},
+        {.uri = "/api/chat/clear",    .method = HTTP_POST,    .handler = handle_chat_clear},
+        {.uri = "/api/ai/config",     .method = HTTP_POST,    .handler = handle_ai_config},
+        {.uri = "/api/bt/status",     .method = HTTP_GET,     .handler = handle_bt_status},
+        {.uri = "/api/bt/scan",       .method = HTTP_POST,    .handler = handle_bt_scan},
+        {.uri = "/api/bt/connect",    .method = HTTP_POST,    .handler = handle_bt_connect},
+        {.uri = "/api/bt/disconnect", .method = HTTP_POST,    .handler = handle_bt_disconnect},
+        {.uri = "/api/bt/chime",      .method = HTTP_POST,    .handler = handle_bt_chime},
+        {.uri = "/api/reboot",        .method = HTTP_POST,    .handler = handle_reboot},
+        {.uri = "/api/cmd",           .method = HTTP_OPTIONS, .handler = handle_options},
+        {.uri = "/eye",               .method = HTTP_OPTIONS, .handler = handle_options},
+        {.uri = "/api/chat",          .method = HTTP_OPTIONS, .handler = handle_options},
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {
         httpd_register_uri_handler(s_httpd, &uris[i]);
