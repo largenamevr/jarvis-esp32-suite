@@ -62,9 +62,14 @@ const QUICK_PROMPTS = [
 
 export default function App() {
   const [esp32Url, setEsp32Url] = useState('http://192.168.0.205');
+  const [backend, setBackend] = useState('gemini');
+  const [apiUrl, setApiUrl] = useState('');
   const [model, setModel] = useState('gemini-3.5-flash-lite');
   const [hasApiKey, setHasApiKey] = useState(false);
   const [apiKeyInput, setApiKeyInput] = useState('');
+  const [r1Buddy, setR1Buddy] = useState('rabbit');
+  const [r1Card, setR1Card] = useState(0);
+  const [oledTextInput, setOledTextInput] = useState('');
   const [computerControl, setComputerControl] = useState(true);
   const [ttsEnabled, setTtsEnabled] = useState(true);
   const [hasFishApiKey, setHasFishApiKey] = useState(false);
@@ -121,6 +126,8 @@ export default function App() {
       .then((r) => r.json())
       .then((cfg) => {
         if (cfg.esp32Url) setEsp32Url(cfg.esp32Url);
+        if (cfg.backend) setBackend(cfg.backend);
+        if (cfg.apiUrl) setApiUrl(cfg.apiUrl);
         if (cfg.model) setModel(cfg.model);
         if (typeof cfg.hasApiKey === 'boolean') setHasApiKey(cfg.hasApiKey);
         if (typeof cfg.computerControl === 'boolean') setComputerControl(cfg.computerControl);
@@ -200,6 +207,8 @@ export default function App() {
     });
     const j = await res.json();
     if (j.esp32Url) setEsp32Url(j.esp32Url);
+    if (j.backend) setBackend(j.backend);
+    if (j.apiUrl) setApiUrl(j.apiUrl);
     if (j.model) setModel(j.model);
     if (typeof j.hasApiKey === 'boolean') setHasApiKey(j.hasApiKey);
     if (typeof j.computerControl === 'boolean') setComputerControl(j.computerControl);
@@ -816,6 +825,16 @@ export default function App() {
             />
           </label>
           <label>
+            API Endpoint:
+            <input
+              className="top-input"
+              style={{ width: 240 }}
+              value={apiUrl}
+              onChange={(e) => setApiUrl(e.target.value)}
+              placeholder="OpenAI-compatible /v1/chat/completions"
+            />
+          </label>
+          <label>
             AI Model:
             <input
               className="top-input"
@@ -861,7 +880,7 @@ export default function App() {
           <button
             className="primary"
             onClick={async () => {
-              const patch = { model, fishModel, fishVoiceId };
+              const patch = { model, apiUrl, fishModel, fishVoiceId };
               if (apiKeyInput.trim()) patch.apiKey = apiKeyInput.trim();
               if (fishApiKeyInput.trim()) patch.fishApiKey = fishApiKeyInput.trim();
               await saveConfigPatch(patch);
@@ -896,6 +915,104 @@ export default function App() {
             </div>
 
             <OledMirror paused={busy} />
+          </section>
+
+          <section className="card">
+            <div className="card-head">
+              <h2>
+                <Sparkles size={14} /> Jarvis R1 OS &amp; Agents
+              </h2>
+              <span>{backend.toUpperCase()}</span>
+            </div>
+
+            <div className="row" style={{ marginBottom: 6 }}>
+              <button
+                className={r1Buddy === 'rabbit' ? 'active' : ''}
+                onClick={() => {
+                  setR1Buddy('rabbit');
+                  sendEspCmd('J:BUDDY rabbit');
+                }}
+              >
+                R1 Rabbit
+              </button>
+              <button
+                className={r1Buddy === 'cozmo' ? 'active' : ''}
+                onClick={() => {
+                  setR1Buddy('cozmo');
+                  sendEspCmd('J:BUDDY cozmo');
+                }}
+              >
+                Cozmo Eyes
+              </button>
+            </div>
+
+            <div className="mode-grid" style={{ marginBottom: 6 }}>
+              {[
+                { id: 0, label: 'R1 Home' },
+                { id: 1, label: 'Voice AI' },
+                { id: 2, label: 'Agents' },
+                { id: 3, label: 'System' },
+              ].map((c) => (
+                <button
+                  key={c.id}
+                  className={r1Card === c.id ? 'active' : ''}
+                  onClick={() => {
+                    setR1Card(c.id);
+                    sendEspCmd(`J:CARD ${c.id}`);
+                  }}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="mode-grid" style={{ marginBottom: 6 }}>
+              {[
+                { id: 'gemini', label: 'Gemini' },
+                { id: 'openclaw', label: 'OpenClaw' },
+                { id: 'hermes', label: 'Hermes' },
+                { id: 'local', label: 'Local AI' },
+              ].map((b) => (
+                <button
+                  key={b.id}
+                  className={backend === b.id ? 'active' : ''}
+                  onClick={async () => {
+                    await saveConfigPatch({ backend: b.id });
+                    sendEspCmd(`J:BACKEND ${b.id}`);
+                  }}
+                >
+                  {b.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="row">
+              <input
+                className="top-input"
+                style={{ flex: 1 }}
+                value={oledTextInput}
+                onChange={(e) => setOledTextInput(e.target.value)}
+                placeholder="Push text to ESP32 OLED..."
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && oledTextInput.trim()) {
+                    sendEspCmd(`J:TEXT ${oledTextInput.trim()}`);
+                    setR1Card(1);
+                    setOledTextInput('');
+                  }
+                }}
+              />
+              <button
+                className="primary"
+                onClick={() => {
+                  if (!oledTextInput.trim()) return;
+                  sendEspCmd(`J:TEXT ${oledTextInput.trim()}`);
+                  setR1Card(1);
+                  setOledTextInput('');
+                }}
+              >
+                Send
+              </button>
+            </div>
           </section>
 
           <section className="card">

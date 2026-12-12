@@ -1,0 +1,50 @@
+export const COLORS = {
+  bg: '#0B0C10',
+  surface: '#141720',
+  surfaceAlt: '#1C202D',
+  border: '#2A3042',
+  orange: '#FF4D00',
+  orangeGlow: 'rgba(255, 77, 0, 0.22)',
+  cyan: '#00D4FF',
+  amber: '#FFB800',
+  green: '#00E599',
+  purple: '#A855F7',
+  red: '#FF3B5C',
+  text: '#F8FAFC',
+  muted: '#94A3B8',
+};
+
+export const AGENTS = [
+  {
+    id: 'gemini',
+    name: 'GEMINI',
+    subtitle: 'Google AI Cloud',
+    color: COLORS.cyan,
+    defaultUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+    defaultModel: 'gemini-3.5-flash-lite',
+  },
+  {
+    id: 'openclaw',
+    name: 'OPENCLAW',
+    subtitle: 'OpenClaw Agent Gateway',
+    color: COLORS.orange,
+    defaultUrl: 'http://192.168.0.108:18789/v1/chat/completions',
+    defaultModel: 'openclaw:main',
+  },
+  {
+    id: 'hermes',
+    name: 'HERMES',
+    subtitle: 'Nous Hermes Agent',
+    color: COLORS.purple,
+    defaultUrl: 'http://192.168.0.108:8642/v1/chat/completions',
+    defaultModel: 'hermes-agent',
+  },
+  {
+    id: 'local',
+    name: 'LOCAL AI',
+    subtitle: 'Offline llama.cpp LAN',
+    color: COLORS.green,
+    defaultUrl: 'http://192.168.0.108:8085/v1/chat/completions',
+    defaultModel: 'local-llama',
+  },
+];

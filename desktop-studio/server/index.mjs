@@ -184,6 +184,7 @@ function sendHidCommand(cmdObj) {
 
 const DEFAULT_CONFIG = {
   esp32Url: 'auto', // "auto" or "/dev/ttyUSB0" for USB serial, or "http://..." for Wi-Fi
+  backend: 'gemini',
   apiUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
   model: 'gemini-3.5-flash-lite',
   apiKey: process.env.GEMINI_API_KEY || '',
@@ -1760,6 +1761,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/config') {
       return sendJson(res, 200, {
         esp32Url: config.esp32Url,
+        backend: config.backend || 'gemini',
         apiUrl: config.apiUrl,
         model: config.model,
         computerControl: config.computerControl,
@@ -1774,6 +1776,23 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/config') {
       const body = await readJson(req);
       if (typeof body.esp32Url === 'string') config.esp32Url = normalizeUrl(body.esp32Url);
+      if (typeof body.backend === 'string' && body.backend.trim()) {
+        const b = body.backend.trim().toLowerCase();
+        config.backend = b;
+        if (b === 'openclaw') {
+          if (!body.apiUrl) config.apiUrl = 'http://127.0.0.1:18789/v1/chat/completions';
+          if (!body.model) config.model = 'openclaw:main';
+        } else if (b === 'hermes') {
+          if (!body.apiUrl) config.apiUrl = 'http://127.0.0.1:8642/v1/chat/completions';
+          if (!body.model) config.model = 'hermes-agent';
+        } else if (b === 'local') {
+          if (!body.apiUrl) config.apiUrl = LOCAL_LLAMA_URL;
+          if (!body.model) config.model = 'local-llama';
+        } else if (b === 'gemini') {
+          if (!body.apiUrl) config.apiUrl = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
+          if (!body.model) config.model = 'gemini-3.5-flash-lite';
+        }
+      }
       if (typeof body.model === 'string' && body.model.trim()) config.model = body.model.trim();
       if (typeof body.apiUrl === 'string' && body.apiUrl.trim()) config.apiUrl = body.apiUrl.trim();
       if (typeof body.apiKey === 'string' && body.apiKey.trim()) config.apiKey = body.apiKey.trim();
@@ -1786,6 +1805,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         esp32Url: config.esp32Url,
+        backend: config.backend || 'gemini',
         apiUrl: config.apiUrl,
         model: config.model,
         hasApiKey: Boolean(config.apiKey),

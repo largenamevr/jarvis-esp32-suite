@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "JARVIS R1",
+    "slug": "jarvis-r1-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0B0C10",
+    "android": {
+      "package": "com.jarvis.r1mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#FF4D00"
+      }
+    },
+    "ios": {
+      "bundleIdentifier": "com.jarvis.r1mobile",
+      "supportsTablet": true
+    }
+  }
+}
