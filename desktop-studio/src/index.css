@@ -683,3 +683,207 @@ button, input, select, textarea { font: inherit; }
   padding: 8px 6px;
   outline: none;
 }
+
+/* ==========================================================================
+   MATERIAL 3 EXPRESSIVE DESIGN SYSTEM (Dynamic Tonal Color + Spring Morphs)
+   ========================================================================== */
+:root {
+  --m3-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --m3-decel: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --m3-surface: color-mix(in srgb, var(--carrot) 4%, var(--bg));
+  --m3-container-low: color-mix(in srgb, var(--carrot) 7%, var(--panel));
+  --m3-container: color-mix(in srgb, var(--carrot) 10%, var(--panel));
+  --m3-container-high: color-mix(in srgb, var(--carrot) 15%, var(--panel-2));
+  --m3-container-highest: color-mix(in srgb, var(--carrot) 21%, var(--panel-2));
+  --m3-primary-container: color-mix(in srgb, var(--carrot) 28%, #1a161c);
+  --m3-on-primary-container: color-mix(in srgb, var(--carrot) 22%, #ffffff);
+  --m3-outline: color-mix(in srgb, var(--carrot) 16%, #34323d);
+}
+
+body {
+  background:
+    radial-gradient(ellipse 70% 50% at 22% -5%, color-mix(in srgb, var(--carrot) 16%, transparent), transparent 65%),
+    radial-gradient(ellipse 55% 45% at 88% 105%, color-mix(in srgb, var(--violet) 11%, transparent), transparent 60%),
+    var(--m3-surface);
+}
+
+/* M3 Expressive Navigation Drawer */
+.or-sidebar-full {
+  background: var(--m3-container-low);
+  border-right: 1px solid var(--m3-outline);
+  padding: 18px 14px;
+}
+
+/* Expressive Organic Squircle Logo & Hero Avatar */
+.or-logo-buddy {
+  border-radius: 36% 64% 58% 42% / 44% 38% 62% 56%;
+  background: var(--m3-primary-container);
+  border: 2px solid color-mix(in srgb, var(--carrot) 75%, #ffffff);
+  transition: border-radius 0.45s var(--m3-spring), transform 0.35s var(--m3-spring);
+}
+.or-brand-row:hover .or-logo-buddy {
+  border-radius: 50%;
+  transform: scale(1.08) rotate(-4deg);
+}
+
+.or-hero-avatar {
+  width: 136px;
+  height: 136px;
+  border-radius: 38% 62% 54% 46% / 46% 38% 62% 54%;
+  background: var(--m3-primary-container);
+  border: 2.5px solid color-mix(in srgb, var(--carrot) 80%, #ffffff);
+  transition: border-radius 0.5s var(--m3-spring), transform 0.35s var(--m3-spring);
+}
+.or-hero-avatar:hover {
+  border-radius: 28px;
+  transform: scale(1.07);
+}
+.or-hero-h {
+  font-size: 36px;
+  font-weight: 900;
+  letter-spacing: -0.035em;
+}
+
+/* Expressive Nav Pills (pill -> soft squircle morph on active) */
+.or-sb-btn {
+  border-radius: 999px;
+  padding: 11px 16px;
+  transition: all 0.28s var(--m3-spring);
+}
+.or-sb-btn:hover {
+  background: var(--m3-container-high);
+  transform: translateX(3px);
+}
+.or-sb-btn.active {
+  background: var(--m3-primary-container);
+  color: var(--m3-on-primary-container);
+  border: 1px solid color-mix(in srgb, var(--carrot) 45%, transparent);
+  border-radius: 18px;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--carrot) 18%, transparent);
+}
+
+/* Expressive Top App Bar */
+.or-topbar {
+  background: color-mix(in srgb, var(--m3-surface) 78%, transparent);
+  border-bottom: 1px solid var(--m3-outline);
+}
+.or-pill {
+  background: var(--m3-container);
+  border-color: var(--m3-outline);
+  transition: transform 0.22s var(--m3-spring), border-color 0.2s, background 0.2s;
+}
+.or-pill:hover {
+  background: var(--m3-container-high);
+  transform: translateY(-1px);
+}
+.or-pill.carrot {
+  background: var(--m3-primary-container);
+  color: var(--m3-on-primary-container);
+  border-color: color-mix(in srgb, var(--carrot) 55%, transparent);
+}
+
+/* Expressive Shape-Morphing Buttons (pill -> squircle on press!) */
+.or-btn {
+  background: var(--m3-container-high);
+  border-color: var(--m3-outline);
+  border-radius: 999px;
+  transition: transform 0.25s var(--m3-spring), border-radius 0.22s var(--m3-spring), background 0.18s, filter 0.18s;
+}
+.or-btn:hover:not(:disabled) {
+  background: var(--m3-container-highest);
+  border-color: var(--carrot);
+  transform: translateY(-1px);
+}
+.or-btn:active:not(:disabled) {
+  transform: scale(0.94);
+  border-radius: 12px;
+}
+.or-btn.primary {
+  background: var(--carrot);
+  color: #08080a;
+  border-color: transparent;
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--carrot) 32%, transparent);
+}
+
+/* M3 Expressive Cards & Tonal Containers */
+.or-card,
+.or-sb-oled {
+  background: var(--m3-container);
+  border: 1px solid var(--m3-outline);
+  border-radius: var(--radius-card);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
+}
+.or-setting-row,
+.or-list-item {
+  background: var(--m3-container-high);
+  border: 1px solid transparent;
+  transition: border-color 0.18s, background 0.18s;
+}
+.or-setting-row:hover,
+.or-list-item:hover {
+  border-color: var(--m3-outline);
+}
+.or-setting-row.carrot {
+  background: var(--carrot);
+  color: #08080a;
+}
+
+/* Expressive Chat Bubbles + Reactive Buddy PFP */
+.or-pfp {
+  width: 42px;
+  height: 42px;
+  border-radius: 38% 62% 56% 44% / 44% 38% 62% 56%;
+  background: var(--m3-primary-container);
+  border: 1.5px solid color-mix(in srgb, var(--carrot) 70%, #ffffff);
+  transition: border-radius 0.35s var(--m3-spring), transform 0.28s var(--m3-spring);
+}
+.or-pfp:hover {
+  border-radius: 50%;
+  transform: scale(1.12);
+}
+.or-msg-row {
+  animation: m3BubbleIn 0.3s var(--m3-decel);
+}
+@keyframes m3BubbleIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.or-bubble.user {
+  background: var(--m3-primary-container);
+  color: var(--m3-on-primary-container);
+  border: 1px solid color-mix(in srgb, var(--carrot) 35%, transparent);
+  border-radius: 26px 26px 8px 26px;
+}
+.or-bubble.assistant {
+  background: var(--m3-container-high);
+  color: var(--ink);
+  border: 1px solid var(--m3-outline);
+  border-radius: 26px 26px 26px 8px;
+}
+
+/* Floating Material 3 Expressive Pill Composer */
+.or-composer-pill {
+  background: var(--m3-container-high);
+  border: 1.5px solid var(--m3-outline);
+  border-radius: 999px;
+  padding: 8px 10px 8px 14px;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.42);
+  transition: border-color 0.2s, box-shadow 0.25s var(--m3-decel), transform 0.25s var(--m3-spring);
+}
+.or-composer-pill:focus-within {
+  border-color: var(--carrot);
+  box-shadow: 0 14px 44px color-mix(in srgb, var(--carrot) 20%, rgba(0, 0, 0, 0.5));
+  transform: translateY(-1px);
+}
+
+/* M3 Expressive Bento Tiles with spring lift */
+.or-tile {
+  transition: transform 0.3s var(--m3-spring), border-radius 0.3s var(--m3-spring), filter 0.2s;
+}
+.or-tile:hover {
+  transform: translateY(-4px) scale(1.015);
+  border-radius: calc(var(--radius-card) + 6px);
+}
+.or-tile:active {
+  transform: scale(0.97);
+}
