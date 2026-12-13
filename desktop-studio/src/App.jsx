@@ -430,55 +430,92 @@ export default function App() {
 
   const eyeState = espStatus?.state || 'idle';
   const activeAgent = AGENTS.find((a) => a.id === backend) || AGENTS[0];
-  const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant' && m.prompt);
+
+  function renderBuddyGraphic(size = 'sm') {
+    if (r1Buddy === 'cozmo') {
+      return <JarvisOrb state={eyeState} gazeX={gaze.dx} gazeY={gaze.dy} />;
+    }
+    return (
+      <RabbitBuddySvg
+        state={eyeState}
+        gazeX={gaze.dx}
+        gazeY={gaze.dy}
+        onPet={() => {
+          sendEspCmd('J:STATE happy');
+          notify('Happy rabbit!');
+        }}
+      />
+    );
+  }
 
   return (
-    <div className="or-shell">
+    <div className="or-shell chatbot">
       {!!toast && <div className="or-toast">{toast}</div>}
 
-      {/* LEFT FLOATING NAVIGATION RAIL */}
-      <nav className="or-rail">
-        <div className="or-logo" onClick={() => setView('ask')} title="OpenRabbit Studio">
-          OR
+      {/* LEFT CHATBOT SIDEBAR WITH REACTIVE BUDDY LOGO */}
+      <aside className="or-sidebar-full">
+        <div
+          className="or-brand-row"
+          onClick={() => {
+            setView('ask');
+            sendEspCmd('J:WINK');
+          }}
+          title="Pet / Open Chat"
+        >
+          <div className="or-logo-buddy">{renderBuddyGraphic('logo')}</div>
+          <div className="or-sb-text">
+            <div className="or-brand-title">
+              {prefs.brandName || 'OpenRabbit'} <span>AI</span>
+            </div>
+            <div className="or-brand-tag">{eyeState.toUpperCase()} · {activeAgent.label}</div>
+          </div>
         </div>
 
-        {[
-          { id: 'ask', label: 'Ask', Icon: Sparkles },
-          { id: 'burrow', label: 'Burrow', Icon: Layers },
-          { id: 'dlam', label: 'DLAM', Icon: Zap },
-          { id: 'devices', label: 'Devices', Icon: Cpu },
-          { id: 'settings', label: 'Hole', Icon: Settings },
-        ].map(({ id, label, Icon }) => (
-          <button
-            key={id}
-            className={`or-nav-btn ${view === id ? 'active' : ''}`}
-            onClick={() => setView(id)}
-          >
-            <Icon size={20} />
-            <span>{label}</span>
-          </button>
-        ))}
-
-        <div className="or-rail-spacer" />
-
         <button
-          className={`or-nav-btn ${wakeEnabled ? 'active' : ''}`}
-          title="Toggle Wakeword"
+          className="or-btn primary"
+          style={{ width: '100%', justifyContent: 'center' }}
           onClick={async () => {
-            const next = !wakeEnabled;
-            setWakeEnabled(next);
-            await fetch('/api/wakeword', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ enabled: next }),
-            }).catch(() => {});
-            notify(`Wakeword ${next ? 'ON' : 'OFF'}`);
+            await fetch('/api/chat/clear', { method: 'POST' }).catch(() => {});
+            setMessages([]);
+            setView('ask');
           }}
         >
-          {wakeEnabled ? <Ear size={18} /> : <EarOff size={18} />}
-          <span>Wake</span>
+          <Sparkles size={14} /> <span className="or-sb-text">New Chat</span>
         </button>
-      </nav>
+
+        <nav className="or-sb-nav">
+          {[
+            { id: 'ask', label: 'Chat', Icon: Sparkles },
+            { id: 'burrow', label: 'Burrow', Icon: Layers },
+            { id: 'dlam', label: 'DLAM', Icon: Zap },
+            { id: 'devices', label: 'Devices', Icon: Cpu },
+            { id: 'settings', label: 'Settings', Icon: Settings },
+          ].map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              className={`or-sb-btn ${view === id ? 'active' : ''}`}
+              onClick={() => setView(id)}
+            >
+              <Icon size={17} />
+              <span className="or-sb-text">{label}</span>
+            </button>
+          ))}
+        </nav>
+
+        <div className="or-sb-oled">
+          <div className="or-sb-oled-head">
+            <span>ESP32 OLED</span>
+            <span style={{ color: espStatus.connected ? 'var(--mint)' : 'var(--muted)' }}>
+              {espStatus.connected ? '60 FPS' : 'OFFLINE'}
+            </span>
+          </div>
+          <OledMirror paused={false} phosphor={prefs.oledPhosphor} />
+          <div className="or-row" style={{ justifyContent: 'space-between' }}>
+            <button className="or-btn sm" style={{ flex: 1 }} onClick={() => sendEspCmd('J:BLINK')}>Blink</button>
+            <button className="or-btn sm" style={{ flex: 1 }} onClick={() => sendEspCmd('J:WINK')}>Wink</button>
+          </div>
+        </div>
+      </aside>
 
       {/* MAIN FLUID WORKSPACE */}
       <div className="or-main">
@@ -486,7 +523,7 @@ export default function App() {
         <header className="or-topbar">
           <div className="or-title-group">
             <h1 className="or-title">
-              {prefs.brandName || 'OpenRabbit'} <span>Studio</span>
+              {prefs.brandName || 'OpenRabbit'} <span>Chat</span>
             </h1>
             <span className="or-subtitle">{prefs.tagline || 'Just ask. Hop to it.'}</span>
           </div>
@@ -503,197 +540,174 @@ export default function App() {
             </button>
 
             <button
+              className={`or-pill ${wakeEnabled ? 'on' : ''}`}
+              onClick={async () => {
+                const next = !wakeEnabled;
+                setWakeEnabled(next);
+                await fetch('/api/wakeword', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ enabled: next }),
+                }).catch(() => {});
+                notify(`Wakeword ${next ? 'ON' : 'OFF'}`);
+              }}
+            >
+              {wakeEnabled ? <Ear size={12} /> : <EarOff size={12} />}
+              Wake
+            </button>
+
+            <button
               className={`or-pill ${ttsEnabled ? 'on' : ''}`}
               onClick={() => saveConfigPatch({ ttsEnabled: !ttsEnabled })}
             >
               {ttsEnabled ? <Volume2 size={12} /> : <VolumeX size={12} />}
-              TTS {ttsEnabled ? 'ON' : 'OFF'}
+              TTS
             </button>
-
-            {pcStats && (
-              <button className="or-pill" onClick={() => setView('burrow')}>
-                CPU {Math.round(pcStats.cpuPct ?? 0)}% · RAM {Math.round(pcStats.memPct ?? 0)}%
-              </button>
-            )}
           </div>
         </header>
 
-        {/* ==================== VIEW 1: ASK (FLUID STAGE + CONVERSATION) ==================== */}
+        {/* ==================== VIEW 1: CHATBOT (REACTIVE BUDDY PFP) ==================== */}
         {view === 'ask' && (
-          <div className="or-view" style={{ overflow: 'hidden' }}>
-            <div className="or-ask-layout">
-              {/* Left Live Companion & 60 FPS OLED Stage */}
-              <div className="or-stage-col">
-                <section className="or-card">
-                  <div className="or-card-head">
-                    <h2 className="carrot"><Sparkles size={14} /> Companion Stage</h2>
-                    <div className="or-seg">
-                      {['rabbit', 'cozmo', 'oled'].map((m) => (
-                        <button
-                          key={m}
-                          className={r1Buddy === m ? 'active' : ''}
-                          onClick={() => {
-                            setR1Buddy(m);
-                            if (m !== 'oled') sendEspCmd(`J:BUDDY ${m}`);
-                          }}
-                        >
-                          {m.toUpperCase()}
-                        </button>
-                      ))}
+          <div className="or-chatbot-wrap">
+            <div className="or-chatbot-scroll">
+              <div className="or-chatbot-inner">
+                {/* Empty-state Reactive Buddy Hero */}
+                {messages.length <= 1 && (
+                  <div className="or-hero-empty">
+                    <div
+                      className="or-hero-avatar"
+                      onClick={() => {
+                        sendEspCmd('J:STATE happy');
+                        notify('Happy rabbit!');
+                      }}
+                      title="Tap to pet buddy"
+                    >
+                      {renderBuddyGraphic('hero')}
                     </div>
-                  </div>
-
-                  <div className="or-buddy-box">
-                    {(recording || speaking || eyeState === 'listening') && (
-                      <div className="or-wave">
-                        {[34, 58, 82, 96, 100, 96, 82, 58, 34].map((h, i) => (
-                          <span
-                            key={i}
-                            className="or-wave-bar"
-                            style={{ height: `${Math.round(h * 0.36)}px`, animationDelay: `${i * 0.07}s` }}
-                          />
-                        ))}
-                      </div>
-                    )}
-
-                    {r1Buddy === 'oled' ? (
-                      <OledMirror paused={false} phosphor={prefs.oledPhosphor} />
-                    ) : r1Buddy === 'rabbit' ? (
-                      <RabbitBuddySvg
-                        state={eyeState}
-                        gazeX={gaze.dx}
-                        gazeY={gaze.dy}
-                        onPet={() => {
-                          sendEspCmd('J:STATE happy');
-                          notify('Happy rabbit!');
-                        }}
-                      />
-                    ) : (
-                      <JarvisOrb state={eyeState} gazeX={gaze.dx} gazeY={gaze.dy} />
-                    )}
-                  </div>
-
-                  {r1Buddy !== 'oled' && <OledMirror paused={false} phosphor={prefs.oledPhosphor} />}
-
-                  <div className="or-chip-grid">
-                    {MOODS.slice(0, 6).map((m) => (
-                      <button
-                        key={m.id}
-                        className={`or-btn sm ${eyeState === m.id ? 'active' : ''}`}
-                        onClick={() => sendEspCmd(m.cmd)}
-                      >
-                        {m.label}
-                      </button>
-                    ))}
-                    <button className="or-btn sm" onClick={() => sendEspCmd('J:BLINK')}>Blink</button>
-                    <button className="or-btn sm" onClick={() => sendEspCmd('J:WINK')}>Wink</button>
-                  </div>
-                </section>
-              </div>
-
-              {/* Right Fluid Conversation Canvas */}
-              <section className="or-chat-col">
-                <div className="or-chat-head">
-                  <div>
-                    <div className="or-greeting">{greetingForHour(prefs.userName || 'Aiden')}</div>
-                    <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                      Rabbit Hole → <strong style={{ color: activeAgent.color }}>{activeAgent.label}</strong> ({model})
-                    </div>
-                  </div>
-                  <button
-                    className="or-btn sm"
-                    onClick={async () => {
-                      await fetch('/api/chat/clear', { method: 'POST' }).catch(() => {});
-                      setMessages([{ role: 'assistant', text: 'Fresh conversation ready. What can I help with?' }]);
-                    }}
-                  >
-                    <Trash2 size={13} /> Clear
-                  </button>
-                </div>
-
-                <div className="or-chat-scroll">
-                  {messages.length <= 1 && (
-                    <div className="or-chip-grid" style={{ marginBottom: 8 }}>
+                    <h2 className="or-hero-h">{greetingForHour(prefs.userName || 'Aiden')}</h2>
+                    <p className="or-hero-sub">
+                      What can {prefs.brandName || 'OpenRabbit'} help you with?
+                    </p>
+                    <div className="or-chip-grid" style={{ justifyContent: 'center', marginTop: 8 }}>
                       {(prefs.quickPrompts || QUICK_PROMPTS).map((q) => (
                         <button key={q} className="or-btn sm" onClick={() => handleSubmit(q)}>
                           {q}
                         </button>
                       ))}
                     </div>
-                  )}
+                  </div>
+                )}
 
-                  {messages.map((m, idx) => (
-                    <div key={idx} className={`or-bubble ${m.role}`}>
-                      {m.text}
+                {/* Chat Thread with Reactive Buddy PFP on Every Assistant Reply */}
+                {messages.map((m, idx) =>
+                  m.role === 'user' ? (
+                    <div key={idx} className="or-msg-row user">
+                      <div className="or-bubble user">{m.text}</div>
                     </div>
-                  ))}
-
-                  {lastAssistant && !busy && (
-                    <div className="or-mint-card">
-                      <div className="or-mint-kicker">OPENRABBIT · {activeAgent.label}</div>
-                      <div className="or-mint-title">{lastAssistant.prompt}</div>
-                      <div className="or-mint-body">{lastAssistant.text.slice(0, 160)}</div>
-                      <div className="or-row" style={{ marginTop: 10 }}>
-                        <button
-                          className="or-btn sm primary"
-                          onClick={() => saveToBurrow(lastAssistant.prompt, lastAssistant.text)}
-                        >
-                          Save to Burrow
-                        </button>
-                        <button
-                          className="or-btn sm"
-                          onClick={() => {
-                            sendEspCmd(`J:TEXT ${lastAssistant.text.slice(0, 180)}`);
-                            notify('Pushed to ESP32 OLED!');
-                          }}
-                        >
-                          Push to OLED
-                        </button>
-                        <button
-                          className="or-btn sm"
-                          onClick={() => {
-                            fetch('/api/esp32/speak', {
-                              method: 'POST',
-                              headers: { 'Content-Type': 'application/json' },
-                              body: JSON.stringify({ text: lastAssistant.text.slice(0, 220) }),
-                            }).catch(() => {});
-                            notify('Streaming to ESP32 Headphones...');
-                          }}
-                        >
-                          <Headphones size={12} /> Headphones
-                        </button>
+                  ) : (
+                    <div key={idx} className="or-msg-row assistant">
+                      <div
+                        className="or-pfp"
+                        title="Reactive Buddy PFP (click to wink)"
+                        onClick={() => sendEspCmd('J:WINK')}
+                      >
+                        {renderBuddyGraphic('pfp')}
+                      </div>
+                      <div className="or-msg-col">
+                        <div className="or-msg-name">
+                          {prefs.brandName || 'OpenRabbit'} · {activeAgent.label}
+                        </div>
+                        <div className="or-bubble assistant" style={{ maxWidth: '100%' }}>
+                          {m.text}
+                        </div>
+                        {m.prompt && (
+                          <div className="or-row">
+                            <button
+                              className="or-btn sm primary"
+                              onClick={() => saveToBurrow(m.prompt, m.text)}
+                            >
+                              Save to Burrow
+                            </button>
+                            <button
+                              className="or-btn sm"
+                              onClick={() => {
+                                sendEspCmd(`J:TEXT ${m.text.slice(0, 180)}`);
+                                notify('Pushed to ESP32 OLED!');
+                              }}
+                            >
+                              Push OLED
+                            </button>
+                            <button
+                              className="or-btn sm"
+                              onClick={() => {
+                                fetch('/api/esp32/speak', {
+                                  method: 'POST',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ text: m.text.slice(0, 220) }),
+                                }).catch(() => {});
+                                notify('Streaming to ESP32 Headphones...');
+                              }}
+                            >
+                              <Headphones size={12} /> Speak
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </div>
-                  )}
-                  <div ref={chatEndRef} />
-                </div>
+                  )
+                )}
 
-                <form
-                  className="or-composer"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    handleSubmit();
-                  }}
+                {/* Live Thinking / Listening Indicator with Reactive Buddy PFP */}
+                {(busy || recording || speaking) && (
+                  <div className="or-msg-row assistant">
+                    <div className="or-pfp">{renderBuddyGraphic('pfp')}</div>
+                    <div className="or-msg-col">
+                      <div className="or-msg-name">
+                        {recording ? 'Listening...' : busy ? 'Digging...' : 'Speaking...'}
+                      </div>
+                      <div className="or-wave" style={{ justifyContent: 'flex-start', height: 34 }}>
+                        {[34, 58, 82, 96, 100, 96, 82, 58, 34].map((h, i) => (
+                          <span
+                            key={i}
+                            className="or-wave-bar"
+                            style={{ height: `${Math.round(h * 0.28)}px`, animationDelay: `${i * 0.07}s` }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div ref={chatEndRef} />
+              </div>
+            </div>
+
+            {/* Centered Floating Chatbot Composer */}
+            <div className="or-composer-dock">
+              <form
+                className="or-composer-pill"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSubmit();
+                }}
+              >
+                <button
+                  type="button"
+                  className={`or-btn sm ${recording ? 'primary' : ''}`}
+                  onClick={toggleMicRecord}
+                  title="Voice Ask"
                 >
-                  <button
-                    type="button"
-                    className={`or-btn ${recording ? 'primary' : ''}`}
-                    onClick={toggleMicRecord}
-                    title="Voice Ask"
-                  >
-                    {recording ? <Square size={15} /> : <Mic size={15} />}
-                  </button>
-                  <input
-                    className="or-input"
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
-                    placeholder="Hold to talk, or type anything..."
-                  />
-                  <button type="submit" className="or-btn primary" disabled={busy || !input.trim()}>
-                    <Send size={15} /> {busy ? 'Digging...' : 'Ask'}
-                  </button>
-                </form>
-              </section>
+                  {recording ? <Square size={14} /> : <Mic size={14} />}
+                </button>
+                <input
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  placeholder={`Message ${prefs.brandName || 'OpenRabbit'}...`}
+                />
+                <button type="submit" className="or-btn primary" disabled={busy || !input.trim()}>
+                  <Send size={14} /> {busy ? 'Digging...' : 'Send'}
+                </button>
+              </form>
             </div>
           </div>
         )}
