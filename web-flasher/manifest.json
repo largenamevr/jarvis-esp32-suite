@@ -1,6 +1,7 @@
 {
-  "name": "JARVIS // ESP32 Cozmo OLED Eyes + AI",
-  "version": "1.0.0",
+  "name": "OpenRabbit OS (ESP32-WROOM-32)",
+  "version": "2.0.0",
+  "home_assistant_domain": "openrabbit",
   "new_install_prompt_erase": true,
   "builds": [
     {
