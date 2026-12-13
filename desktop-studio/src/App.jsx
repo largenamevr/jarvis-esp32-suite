@@ -167,6 +167,7 @@ export default function App() {
   const [recording, setRecording] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [wakeEnabled, setWakeEnabled] = useState(false);
+  const [wakeword, setWakeword] = useState('hey rabbit');
   const [micVolume, setMicVolume] = useState(100);
   const [micMuted, setMicMuted] = useState(false);
 
@@ -239,7 +240,10 @@ export default function App() {
 
     fetch('/api/wakeword')
       .then((r) => r.json())
-      .then((d) => setWakeEnabled(Boolean(d.enabled)))
+      .then((d) => {
+        setWakeEnabled(Boolean(d.enabled));
+        if (d.wakeword) setWakeword(d.wakeword);
+      })
       .catch(() => {});
 
     refreshMemory();
@@ -541,6 +545,7 @@ export default function App() {
 
             <button
               className={`or-pill ${wakeEnabled ? 'on' : ''}`}
+              title={`Wakeword: "${wakeword}"`}
               onClick={async () => {
                 const next = !wakeEnabled;
                 setWakeEnabled(next);
@@ -549,11 +554,11 @@ export default function App() {
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify({ enabled: next }),
                 }).catch(() => {});
-                notify(`Wakeword ${next ? 'ON' : 'OFF'}`);
+                notify(`Wakeword "${wakeword}" ${next ? 'ON' : 'OFF'}`);
               }}
             >
               {wakeEnabled ? <Ear size={12} /> : <EarOff size={12} />}
-              Wake
+              Wake: {wakeword}
             </button>
 
             <button
@@ -1072,6 +1077,27 @@ export default function App() {
                       onChange={(e) => updatePrefs({ brandName: e.target.value })}
                       placeholder="OpenRabbit"
                     />
+                  </div>
+                  <div className="or-setting-row">
+                    <span>Wakeword Phrase</span>
+                    <div className="or-row">
+                      <input
+                        className="or-input"
+                        style={{ width: 170 }}
+                        value={wakeword}
+                        onChange={(e) => setWakeword(e.target.value)}
+                        onBlur={() => {
+                          if (!wakeword.trim()) return;
+                          fetch('/api/wakeword', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ wakeword: wakeword.trim() }),
+                          }).catch(() => {});
+                          notify(`Wakeword set to "${wakeword.trim()}"`);
+                        }}
+                        placeholder="hey rabbit"
+                      />
+                    </div>
                   </div>
                   <div className="or-setting-row">
                     <span>Tagline</span>

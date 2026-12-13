@@ -190,6 +190,7 @@ const DEFAULT_CONFIG = {
   apiKey: '',
   computerControl: true,
   ttsEnabled: true,
+  wakeword: 'hey rabbit',
   fishApiKey: process.env.FISH_API_KEY || '',
   fishModel: 's2.1-pro-free',
   fishVoiceId: '2680da81de8348a68e1f4dbaa79272f1',
@@ -1884,6 +1885,7 @@ const server = http.createServer(async (req, res) => {
       if (typeof body.apiKey === 'string' && body.apiKey.trim()) config.apiKey = body.apiKey.trim();
       if (typeof body.computerControl === 'boolean') config.computerControl = body.computerControl;
       if (typeof body.ttsEnabled === 'boolean') config.ttsEnabled = body.ttsEnabled;
+      if (typeof body.wakeword === 'string' && body.wakeword.trim()) config.wakeword = body.wakeword.trim();
       if (typeof body.fishApiKey === 'string') config.fishApiKey = body.fishApiKey.trim();
       if (typeof body.fishModel === 'string' && body.fishModel.trim()) config.fishModel = body.fishModel.trim();
       if (typeof body.fishVoiceId === 'string') config.fishVoiceId = body.fishVoiceId.trim();
@@ -1897,6 +1899,7 @@ const server = http.createServer(async (req, res) => {
         hasApiKey: Boolean(config.apiKey),
         computerControl: config.computerControl,
         ttsEnabled: config.ttsEnabled,
+        wakeword: config.wakeword || 'hey rabbit',
         hasFishApiKey: Boolean(config.fishApiKey),
         fishModel: config.fishModel,
         fishVoiceId: config.fishVoiceId,
@@ -2054,13 +2057,27 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && url.pathname === '/api/wakeword') {
-      return sendJson(res, 200, { ok: true, enabled: wakewordEnabled, listening: wakewordRunning });
+      return sendJson(res, 200, {
+        ok: true,
+        enabled: wakewordEnabled,
+        listening: wakewordRunning,
+        wakeword: config.wakeword || 'hey rabbit',
+      });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/wakeword') {
       const body = await readJson(req);
       if (typeof body.enabled === 'boolean') wakewordEnabled = body.enabled;
-      return sendJson(res, 200, { ok: true, enabled: wakewordEnabled, listening: wakewordRunning });
+      if (typeof body.wakeword === 'string' && body.wakeword.trim()) {
+        config.wakeword = body.wakeword.trim();
+        await saveConfig();
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        enabled: wakewordEnabled,
+        listening: wakewordRunning,
+        wakeword: config.wakeword || 'hey rabbit',
+      });
     }
 
     // OpenAI-compatible Antigravity / Jarvis gateway for ESP32, Mobile App, OpenClaw & Hermes
@@ -2502,7 +2519,14 @@ async function startHeadlessWakewordLoop() {
       const r1 = await transcribeLocal(wav.toString('base64'), 'audio/wav').catch(() => ({ text: '' }));
       const text = r1?.text || '';
       if (!text) continue;
-      const m = /\b(jarvis|jarvas|jervis)\b[\s,.:!?-]*(.*)/i.exec(text);
+      const rawWake = String(config.wakeword || 'hey rabbit').trim();
+      const phrases = rawWake
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '[\\s,.:!?-]+'));
+      const wakeRe = new RegExp(`\\b(${phrases.length ? phrases.join('|') : 'hey[\\s,.:!?-]+rabbit'})\\b[\\s,.:!?-]*(.*)`, 'i');
+      const m = wakeRe.exec(text);
       if (!m) continue;
 
       console.log(`[wakeword] Heard: "${text}"`);
