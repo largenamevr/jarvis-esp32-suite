@@ -113,7 +113,7 @@ export default function App() {
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      text: 'Jarvis Studio online. Connected to your ESP32 Cozmo OLED eyes, Jarvis Memory, and local offline llama.cpp — works universally on Linux, macOS, and Windows!',
+      text: 'OpenRabbit Studio online. Connected to your ESP32-WROOM-32 (60 FPS USB OLED mirror), Burrow Memory, OpenCode DLAM, and Rabbit Hole agents (Gemini, Antigravity, OpenClaw, Hermes, LiteLLM, Local AI).',
     },
   ]);
 
@@ -698,8 +698,8 @@ export default function App() {
         <div className="brand">
           <span className={`led ${espStatus.connected ? (busy ? 'warn' : '') : 'off'}`} />
           <div>
-            <h1>JARVIS // ESP32 STUDIO</h1>
-            <div className="brand-sub">OLED Eyes + Local Computer Bridge</div>
+            <h1>OPENRABBIT STUDIO</h1>
+            <div className="brand-sub">Just ask. Hop to it. · 60 FPS ESP32 Bridge</div>
           </div>
         </div>
 
@@ -922,10 +922,18 @@ export default function App() {
           <section className="card">
             <div className="card-head">
               <h2>
-                <Sparkles size={14} /> Jarvis Orb &amp; OLED
+                <Sparkles size={14} /> OpenRabbit &amp; 60 FPS OLED
               </h2>
               <span>{espStatus.connected ? `${espStatus.rssi ?? '--'} dBm` : 'Disconnected'}</span>
             </div>
+
+            {(recording || speaking || eyeState === 'listening') && (
+              <div className="or-wave" aria-label="Listening waveform">
+                {[34, 58, 82, 96, 100, 96, 82, 58, 34].map((h, i) => (
+                  <span key={i} className="or-wave-bar" style={{ height: `${Math.round(h * 0.34)}px`, animationDelay: `${i * 0.08}s` }} />
+                ))}
+              </div>
+            )}
 
             <div className="orb-stage">
               {r1Buddy === 'rabbit' ? (
@@ -953,7 +961,50 @@ export default function App() {
           <section className="card">
             <div className="card-head">
               <h2>
-                <Sparkles size={14} /> Jarvis R1 OS &amp; Agents
+                <Sparkles size={14} /> Burrow Quick Actions
+              </h2>
+              <span>OPENRABBIT</span>
+            </div>
+            <div className="burrow-mini-grid">
+              <button
+                className="burrow-tile"
+                style={{ background: '#FF9429', color: '#08080A' }}
+                onClick={() => handleSubmit('Check my PC stats and ESP32 health, then act happy!')}
+              >
+                <span className="bt-kicker">SYSTEM</span>
+                <span className="bt-val">PC Health</span>
+              </button>
+              <button
+                className="burrow-tile"
+                style={{ background: '#8B5CF6', color: '#FFFFFF' }}
+                onClick={() => runDlam('media_toggle')}
+              >
+                <span className="bt-kicker">MUSIC</span>
+                <span className="bt-val">Play / Pause</span>
+              </button>
+              <button
+                className="burrow-tile"
+                style={{ background: '#10D9A3', color: '#08080A' }}
+                onClick={() => runDlam('screen_summary')}
+              >
+                <span className="bt-kicker">DLAM</span>
+                <span className="bt-val">Screen AI</span>
+              </button>
+              <button
+                className="burrow-tile"
+                style={{ background: '#FF4B7D', color: '#08080A' }}
+                onClick={() => handleSubmit('Translate "Check, please" into Spanish and Japanese')}
+              >
+                <span className="bt-kicker">TRANSLATE</span>
+                <span className="bt-val">Hola</span>
+              </button>
+            </div>
+          </section>
+
+          <section className="card">
+            <div className="card-head">
+              <h2 style={{ color: '#FF4D00' }}>
+                <Sparkles size={14} /> Rabbit Hole &amp; Agents
               </h2>
               <span>{backend.toUpperCase()}</span>
             </div>

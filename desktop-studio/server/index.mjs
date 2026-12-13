@@ -187,7 +187,7 @@ const DEFAULT_CONFIG = {
   backend: 'gemini',
   apiUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
   model: 'gemini-3.5-flash-lite',
-  apiKey: process.env.GEMINI_API_KEY || '',
+  apiKey: '',
   computerControl: true,
   ttsEnabled: true,
   fishApiKey: process.env.FISH_API_KEY || '',

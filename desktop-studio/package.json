@@ -1,8 +1,8 @@
 {
   "name": "jarvis-esp32-studio",
-  "version": "1.0.3",
+  "version": "2.0.0",
   "private": true,
-  "description": "Cross-platform JARVIS ESP32 Studio",
+  "description": "Cross-platform OpenRabbit ESP32 Studio",
   "homepage": "https://github.com/largenamevr/jarvis-esp32-suite",
   "author": {
     "name": "largenamevr",
@@ -39,7 +39,7 @@
   },
   "build": {
     "appId": "com.jarvisesp32studio",
-    "productName": "JARVIS ESP32 Studio",
+    "productName": "OpenRabbit Studio",
     "asar": false,
     "directories": {
       "output": "release"

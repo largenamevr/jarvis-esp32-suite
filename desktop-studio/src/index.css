@@ -562,3 +562,50 @@ textarea {
 .oled-canvas {
   border-radius: 18px !important;
 }
+
+/* OpenRabbit Burrow & 9-Bar Waveform */
+.or-wave {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 44px;
+  margin-bottom: 8px;
+}
+.or-wave-bar {
+  width: 6px;
+  border-radius: 999px;
+  background: #ff4d00;
+  animation: orPulse 0.7s ease-in-out infinite alternate;
+}
+@keyframes orPulse {
+  from { transform: scaleY(0.45); opacity: 0.75; }
+  to { transform: scaleY(1.15); opacity: 1; }
+}
+.burrow-mini-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.burrow-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  border: none !important;
+  border-radius: 18px !important;
+  padding: 10px 12px !important;
+  min-height: 60px;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.burrow-tile .bt-kicker {
+  font-size: 0.6rem;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  opacity: 0.8;
+}
+.burrow-tile .bt-val {
+  font-size: 0.88rem;
+  font-weight: 900;
+}
