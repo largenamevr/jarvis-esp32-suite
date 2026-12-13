@@ -1622,10 +1622,12 @@ static void oled_main_task(void *arg)
         if (s_usb_fb_stream) {
             size_t free_tx = 0;
             uart_get_tx_buffer_free_size(JARVIS_UART_PORT, &free_tx);
-            if (free_tx >= (4 + OLED_BUF_SIZE)) {
+            if (free_tx >= (6 + OLED_BUF_SIZE)) {
                 static const uint8_t magic[4] = {0xAA, 0x55, 0xF0, 0x0F};
+                static const uint8_t tail[2]  = {0x0F, 0xF0};
                 uart_write_bytes(JARVIS_UART_PORT, (const char *)magic, 4);
                 uart_write_bytes(JARVIS_UART_PORT, (const char *)s_fb, OLED_BUF_SIZE);
+                uart_write_bytes(JARVIS_UART_PORT, (const char *)tail, 2);
             }
         }
 #endif

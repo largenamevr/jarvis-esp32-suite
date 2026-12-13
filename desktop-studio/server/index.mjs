@@ -359,9 +359,9 @@ async function ensureUsbSerial() {
       await execAsync(`mode ${port} BAUD=115200 PARITY=n DATA=8 STOP=1`, { timeout: 2000 }).catch(() => {});
       openPath = `\\\\.\\${port}`;
     } else if (process.platform === 'darwin') {
-      await execAsync(`stty -f ${port} 115200 cs8 -cstopb -parenb raw -echo -hupcl`, { timeout: 2000 });
+      await execAsync(`stty -f ${port} 115200 cs8 -cstopb -parenb raw -echo -hupcl -ixon -ixoff -icrnl -inlcr -igncr -opost`, { timeout: 2000 });
     } else {
-      await execAsync(`stty -F ${port} 115200 cs8 -cstopb -parenb raw -echo -hupcl`, { timeout: 2000 });
+      await execAsync(`stty -F ${port} 115200 cs8 -cstopb -parenb raw -echo -hupcl -ixon -ixoff -icrnl -inlcr -igncr -opost`, { timeout: 2000 });
     }
     const openFlags = process.platform === 'win32'
       ? (fs.constants?.O_RDWR ?? 2)
@@ -381,9 +381,9 @@ async function ensureUsbSerial() {
       if (process.platform === 'win32') {
         await execAsync(`mode ${port} BAUD=921600 PARITY=n DATA=8 STOP=1`, { timeout: 2000 }).catch(() => {});
       } else if (process.platform === 'darwin') {
-        await execAsync(`stty -f ${port} 921600 cs8 -cstopb -parenb raw -echo -hupcl`, { timeout: 2000 }).catch(() => {});
+        await execAsync(`stty -f ${port} 921600 cs8 -cstopb -parenb raw -echo -hupcl -ixon -ixoff -icrnl -inlcr -igncr -opost`, { timeout: 2000 }).catch(() => {});
       } else {
-        await execAsync(`stty -F ${port} 921600 cs8 -cstopb -parenb raw -echo -hupcl`, { timeout: 2000 }).catch(() => {});
+        await execAsync(`stty -F ${port} 921600 cs8 -cstopb -parenb raw -echo -hupcl -ixon -ixoff -icrnl -inlcr -igncr -opost`, { timeout: 2000 }).catch(() => {});
       }
       await fh.write('J:STREAM 1\n');
     } catch {}
@@ -393,7 +393,7 @@ async function ensureUsbSerial() {
     let syncIdx = 0;
     let inBin = false;
     let binPos = 0;
-    const binFrame = Buffer.allocUnsafe(1024);
+    const binFrame = Buffer.allocUnsafe(1026);
 
     const handleUsbLine = (line) => {
       if (line.startsWith('J:PONG')) {
@@ -465,11 +465,13 @@ async function ensureUsbSerial() {
         const b = chunk[i];
         if (inBin) {
           binFrame[binPos++] = b;
-          if (binPos === 1024) {
-            const copy = Buffer.from(binFrame);
-            usbLatestFb = copy;
-            usbLatestFbAt = Date.now();
-            if (usbFbWaiter) usbFbWaiter(copy);
+          if (binPos === 1026) {
+            if (binFrame[1024] === 0x0f && binFrame[1025] === 0xf0) {
+              const copy = Buffer.from(binFrame.subarray(0, 1024));
+              usbLatestFb = copy;
+              usbLatestFbAt = Date.now();
+              if (usbFbWaiter) usbFbWaiter(copy);
+            }
             inBin = false;
             syncIdx = 0;
             binPos = 0;
@@ -2497,7 +2499,8 @@ async function startHeadlessWakewordLoop() {
       const wav = await recordWavChunk(2);
       if (!wav || wavRmsEnergy(wav) < 900) continue;
 
-      const text = await transcribeWithWhisper(wav, 'audio/wav').catch(() => '');
+      const r1 = await transcribeLocal(wav.toString('base64'), 'audio/wav').catch(() => ({ text: '' }));
+      const text = r1?.text || '';
       if (!text) continue;
       const m = /\b(jarvis|jarvas|jervis)\b[\s,.:!?-]*(.*)/i.exec(text);
       if (!m) continue;
@@ -2511,7 +2514,8 @@ async function startHeadlessWakewordLoop() {
       if (query.length < 3) {
         const followWav = await recordWavChunk(4);
         if (followWav && wavRmsEnergy(followWav) >= 220) {
-          query = (await transcribeWithWhisper(followWav, 'audio/wav').catch(() => '')).trim();
+          const r2 = await transcribeLocal(followWav.toString('base64'), 'audio/wav').catch(() => ({ text: '' }));
+          query = String(r2?.text || '').trim();
         }
       }
 
