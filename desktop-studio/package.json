@@ -20,9 +20,9 @@
     "daemon": "node server/index.mjs",
     "cli": "node server/cli.mjs",
     "build": "vite build",
-    "dist:linux": "npm run build && electron-builder --linux AppImage deb",
-    "dist:win": "npm run build && electron-builder --win nsis",
-    "dist:mac": "npm run build && electron-builder --mac zip",
+    "dist:linux": "npm run build && electron-builder --linux AppImage deb --publish never",
+    "dist:win": "npm run build && electron-builder --win nsis --publish never",
+    "dist:mac": "npm run build && electron-builder --mac zip --publish never",
     "electron": "electron .",
     "start": "electron ."
   },
