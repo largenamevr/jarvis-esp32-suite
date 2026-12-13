@@ -2,6 +2,16 @@
   "name": "jarvis-esp32-studio",
   "version": "1.0.3",
   "private": true,
+  "description": "Cross-platform JARVIS ESP32 Studio",
+  "homepage": "https://github.com/largenamevr/jarvis-esp32-suite",
+  "author": {
+    "name": "largenamevr",
+    "email": "noreply@github.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/largenamevr/jarvis-esp32-suite.git"
+  },
   "type": "module",
   "main": "electron/main.mjs",
   "scripts": {
@@ -10,6 +20,9 @@
     "daemon": "node server/index.mjs",
     "cli": "node server/cli.mjs",
     "build": "vite build",
+    "dist:linux": "npm run build && electron-builder --linux AppImage deb --publish never",
+    "dist:win": "npm run build && electron-builder --win nsis --publish never",
+    "dist:mac": "npm run build && electron-builder --mac zip --publish never",
     "electron": "electron .",
     "start": "electron ."
   },
@@ -21,6 +34,35 @@
   "devDependencies": {
     "@vitejs/plugin-react": "^4.5.0",
     "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
     "vite": "^6.3.5"
+  },
+  "build": {
+    "appId": "com.jarvisesp32studio",
+    "productName": "JARVIS ESP32 Studio",
+    "asar": false,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "server/**/*",
+      "package.json"
+    ],
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Development"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "mac": {
+      "target": "zip",
+      "category": "public.app-category.developer-tools"
+    }
   }
 }
