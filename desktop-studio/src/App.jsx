@@ -54,17 +54,91 @@ const QUICK_PROMPTS = [
   'Translate "Check, please" into Spanish',
 ];
 
-function greetingForHour() {
+const ACCENT_SWATCHES = [
+  { id: 'carrot', label: 'Carrot', hex: '#FF4D00' },
+  { id: 'mint', label: 'Mint', hex: '#10D9A3' },
+  { id: 'violet', label: 'Violet', hex: '#8B5CF6' },
+  { id: 'blue', label: 'Blue', hex: '#2979FF' },
+  { id: 'gold', label: 'Gold', hex: '#F4C430' },
+  { id: 'rose', label: 'Rose', hex: '#FF4B7D' },
+  { id: 'cyan', label: 'Cyan', hex: '#28C3FF' },
+];
+
+const BG_THEMES = [
+  { id: 'amoled', label: 'AMOLED', bg: '#08080A', panel: '#141418', panel2: '#1C1D24' },
+  { id: 'midnight', label: 'Midnight', bg: '#090E1A', panel: '#111829', panel2: '#1A243B' },
+  { id: 'charcoal', label: 'Charcoal', bg: '#121010', panel: '#1B1818', panel2: '#252121' },
+  { id: 'slate', label: 'Slate', bg: '#0E1419', panel: '#151E26', panel2: '#1E2A35' },
+];
+
+const DEFAULT_PREFS = {
+  userName: 'Aiden',
+  brandName: 'OpenRabbit',
+  tagline: 'Just ask. Hop to it.',
+  accent: '#FF4D00',
+  bgTheme: 'amoled',
+  radius: 26,
+  scale: 1,
+  oledPhosphor: 'orange',
+  defaultBuddy: 'rabbit',
+  reduceMotion: false,
+  quickPrompts: QUICK_PROMPTS,
+  showTiles: { pc: true, esp32: true, music: true, localAi: true, memory: true },
+};
+
+function greetingForHour(name = 'Aiden') {
   const h = new Date().getHours();
-  if (h < 12) return 'Good morning, Aiden';
-  if (h < 18) return 'Good afternoon, Aiden';
-  return 'Good evening, Aiden';
+  if (h < 12) return `Good morning, ${name}`;
+  if (h < 18) return `Good afternoon, ${name}`;
+  return `Good evening, ${name}`;
 }
 
 export default function App() {
   // Fluid 5-View Navigation: 'ask' | 'burrow' | 'dlam' | 'devices' | 'settings'
   const [view, setView] = useState('ask');
   const [toast, setToast] = useState('');
+
+  // Full User Customization Preferences (persisted in localStorage)
+  const [prefs, setPrefs] = useState(() => {
+    try {
+      const raw = localStorage.getItem('openrabbit_studio_prefs_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return {
+          ...DEFAULT_PREFS,
+          ...parsed,
+          showTiles: { ...DEFAULT_PREFS.showTiles, ...(parsed.showTiles || {}) },
+        };
+      }
+    } catch {}
+    return DEFAULT_PREFS;
+  });
+
+  function updatePrefs(patch) {
+    setPrefs((prev) => {
+      const next = {
+        ...prev,
+        ...patch,
+        showTiles: patch.showTiles ? { ...prev.showTiles, ...patch.showTiles } : prev.showTiles,
+      };
+      try { localStorage.setItem('openrabbit_studio_prefs_v1', JSON.stringify(next)); } catch {}
+      return next;
+    });
+  }
+
+  // Apply live CSS variables whenever prefs change
+  useEffect(() => {
+    const root = document.documentElement;
+    const bgT = BG_THEMES.find((t) => t.id === prefs.bgTheme) || BG_THEMES[0];
+    root.style.setProperty('--carrot', prefs.accent || '#FF4D00');
+    root.style.setProperty('--bg', bgT.bg);
+    root.style.setProperty('--panel', bgT.panel);
+    root.style.setProperty('--panel-2', bgT.panel2);
+    root.style.setProperty('--radius-card', `${prefs.radius ?? 26}px`);
+    root.style.setProperty('--ui-scale', String(prefs.scale ?? 1));
+    root.setAttribute('data-reduce-motion', prefs.reduceMotion ? 'true' : 'false');
+    document.title = `${prefs.brandName || 'OpenRabbit'} Studio`;
+  }, [prefs]);
 
   // Core config
   const [esp32Url, setEsp32Url] = useState('auto');
@@ -80,7 +154,7 @@ export default function App() {
   const [fishVoiceId, setFishVoiceId] = useState('');
 
   // Hardware & Live Telemetry
-  const [r1Buddy, setR1Buddy] = useState('rabbit'); // 'rabbit' | 'cozmo' | 'oled'
+  const [r1Buddy, setR1Buddy] = useState(() => prefs.defaultBuddy || 'rabbit'); // 'rabbit' | 'cozmo' | 'oled'
   const [espStatus, setEspStatus] = useState({ connected: false, state: 'idle' });
   const [pcStats, setPcStats] = useState(null);
   const [llamaOk, setLlamaOk] = useState(false);
@@ -412,9 +486,9 @@ export default function App() {
         <header className="or-topbar">
           <div className="or-title-group">
             <h1 className="or-title">
-              Open<span>Rabbit</span> Studio
+              {prefs.brandName || 'OpenRabbit'} <span>Studio</span>
             </h1>
-            <span className="or-subtitle">Just ask. Hop to it.</span>
+            <span className="or-subtitle">{prefs.tagline || 'Just ask. Hop to it.'}</span>
           </div>
 
           <div className="or-pills">
@@ -483,7 +557,7 @@ export default function App() {
                     )}
 
                     {r1Buddy === 'oled' ? (
-                      <OledMirror paused={false} />
+                      <OledMirror paused={false} phosphor={prefs.oledPhosphor} />
                     ) : r1Buddy === 'rabbit' ? (
                       <RabbitBuddySvg
                         state={eyeState}
@@ -499,7 +573,7 @@ export default function App() {
                     )}
                   </div>
 
-                  {r1Buddy !== 'oled' && <OledMirror paused={false} />}
+                  {r1Buddy !== 'oled' && <OledMirror paused={false} phosphor={prefs.oledPhosphor} />}
 
                   <div className="or-chip-grid">
                     {MOODS.slice(0, 6).map((m) => (
@@ -521,7 +595,7 @@ export default function App() {
               <section className="or-chat-col">
                 <div className="or-chat-head">
                   <div>
-                    <div className="or-greeting">{greetingForHour()}</div>
+                    <div className="or-greeting">{greetingForHour(prefs.userName || 'Aiden')}</div>
                     <div style={{ fontSize: 12, color: 'var(--muted)' }}>
                       Rabbit Hole → <strong style={{ color: activeAgent.color }}>{activeAgent.label}</strong> ({model})
                     </div>
@@ -540,7 +614,7 @@ export default function App() {
                 <div className="or-chat-scroll">
                   {messages.length <= 1 && (
                     <div className="or-chip-grid" style={{ marginBottom: 8 }}>
-                      {QUICK_PROMPTS.map((q) => (
+                      {(prefs.quickPrompts || QUICK_PROMPTS).map((q) => (
                         <button key={q} className="or-btn sm" onClick={() => handleSubmit(q)}>
                           {q}
                         </button>
@@ -628,69 +702,79 @@ export default function App() {
         {view === 'burrow' && (
           <div className="or-view">
             <div className="or-bento">
-              <button
-                className="or-tile"
-                style={{ background: '#FF9429', color: '#08080A' }}
-                onClick={() => handleSubmit('Check my PC stats and what is using the most CPU/RAM')}
-              >
-                <span className="or-tile-kicker">PC TELEMETRY</span>
-                <span className="or-tile-big">{Math.round(pcStats?.cpuPct ?? 0)}% CPU</span>
-                <span className="or-tile-sub">RAM {Math.round(pcStats?.memPct ?? 0)}% · {pcStats?.hostname || 'Linux'}</span>
-              </button>
+              {prefs.showTiles.pc && (
+                <button
+                  className="or-tile"
+                  style={{ background: '#FF9429', color: '#08080A' }}
+                  onClick={() => handleSubmit('Check my PC stats and what is using the most CPU/RAM')}
+                >
+                  <span className="or-tile-kicker">PC TELEMETRY</span>
+                  <span className="or-tile-big">{Math.round(pcStats?.cpuPct ?? 0)}% CPU</span>
+                  <span className="or-tile-sub">RAM {Math.round(pcStats?.memPct ?? 0)}% · {pcStats?.hostname || 'Linux'}</span>
+                </button>
+              )}
 
-              <button
-                className="or-tile"
-                style={{ background: '#10D9A3', color: '#08080A' }}
-                onClick={() => setView('devices')}
-              >
-                <span className="or-tile-kicker">ESP32-WROOM-32</span>
-                <span className="or-tile-big">{espStatus.connected ? '60 FPS' : 'Offline'}</span>
-                <span className="or-tile-sub">{espStatus.ip || 'USB 921600 / BT SPP'}</span>
-              </button>
+              {prefs.showTiles.esp32 && (
+                <button
+                  className="or-tile"
+                  style={{ background: '#10D9A3', color: '#08080A' }}
+                  onClick={() => setView('devices')}
+                >
+                  <span className="or-tile-kicker">ESP32-WROOM-32</span>
+                  <span className="or-tile-big">{espStatus.connected ? '60 FPS' : 'Offline'}</span>
+                  <span className="or-tile-sub">{espStatus.ip || 'USB 921600 / BT SPP'}</span>
+                </button>
+              )}
 
-              <button
-                className="or-tile"
-                style={{ background: '#8B5CF6', color: '#FFFFFF' }}
-                onClick={() => runDlam('media_toggle')}
-              >
-                <span className="or-tile-kicker">MUSIC · DLAM</span>
-                <span className="or-tile-big">Play / Pause</span>
-                <span className="or-tile-sub">OpenCode {dlamEngine.opencodeServerOnline ? 'Online' : 'Ready'}</span>
-              </button>
+              {prefs.showTiles.music && (
+                <button
+                  className="or-tile"
+                  style={{ background: '#8B5CF6', color: '#FFFFFF' }}
+                  onClick={() => runDlam('media_toggle')}
+                >
+                  <span className="or-tile-kicker">MUSIC · DLAM</span>
+                  <span className="or-tile-big">Play / Pause</span>
+                  <span className="or-tile-sub">OpenCode {dlamEngine.opencodeServerOnline ? 'Online' : 'Ready'}</span>
+                </button>
+              )}
 
-              <button
-                className="or-tile"
-                style={{ background: '#2979FF', color: '#FFFFFF' }}
-                onClick={async () => {
-                  await fetch('/api/network/hotspot', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ enable: !netInfo.hotspotActive }),
-                  }).catch(() => {});
-                  notify('Toggled Offline Broadcast');
-                }}
-              >
-                <span className="or-tile-kicker">LOCAL AI &amp; LAN</span>
-                <span className="or-tile-big">{llamaOk ? 'Llama ON' : 'Offline'}</span>
-                <span className="or-tile-sub">{netInfo.online ? 'Internet OK' : 'Offline Mode'}</span>
-              </button>
+              {prefs.showTiles.localAi && (
+                <button
+                  className="or-tile"
+                  style={{ background: '#2979FF', color: '#FFFFFF' }}
+                  onClick={async () => {
+                    await fetch('/api/network/hotspot', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ enable: !netInfo.hotspotActive }),
+                    }).catch(() => {});
+                    notify('Toggled Offline Broadcast');
+                  }}
+                >
+                  <span className="or-tile-kicker">LOCAL AI &amp; LAN</span>
+                  <span className="or-tile-big">{llamaOk ? 'Llama ON' : 'Offline'}</span>
+                  <span className="or-tile-sub">{netInfo.online ? 'Internet OK' : 'Offline Mode'}</span>
+                </button>
+              )}
 
-              <button
-                className="or-tile"
-                style={{ background: '#F4C430', color: '#08080A' }}
-                onClick={async () => {
-                  await fetch('/api/memory/backup', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ label: 'openrabbit-studio' }),
-                  }).catch(() => {});
-                  notify('Memory backed up!');
-                }}
-              >
-                <span className="or-tile-kicker">BURROW MEMORY</span>
-                <span className="or-tile-big">{memInfo.factCount ?? memInfo.facts?.length ?? 0} Facts</span>
-                <span className="or-tile-sub">Click to backup snapshot</span>
-              </button>
+              {prefs.showTiles.memory && (
+                <button
+                  className="or-tile"
+                  style={{ background: '#F4C430', color: '#08080A' }}
+                  onClick={async () => {
+                    await fetch('/api/memory/backup', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ label: 'openrabbit-studio' }),
+                    }).catch(() => {});
+                    notify('Memory backed up!');
+                  }}
+                >
+                  <span className="or-tile-kicker">BURROW MEMORY</span>
+                  <span className="or-tile-big">{memInfo.factCount ?? memInfo.facts?.length ?? 0} Facts</span>
+                  <span className="or-tile-sub">Click to backup snapshot</span>
+                </button>
+              )}
             </div>
 
             <div className="or-two-col">
@@ -861,7 +945,7 @@ export default function App() {
                   <h2 className="carrot"><Cpu size={14} /> 60 FPS ESP32 OLED &amp; Cards</h2>
                   <span>{espStatus.ip || 'USB'}</span>
                 </div>
-                <OledMirror paused={false} />
+                <OledMirror paused={false} phosphor={prefs.oledPhosphor} />
                 <div className="or-chip-grid">
                   {['Buddy', 'Voice', 'DLAM', 'Agents', 'BT Audio', 'System'].map((label, idx) => (
                     <button key={label} className="or-btn sm" onClick={() => sendEspCmd(`J:CARD ${idx}`)}>
@@ -934,9 +1018,214 @@ export default function App() {
           </div>
         )}
 
-        {/* ==================== VIEW 5: RABBIT HOLE & SETTINGS ==================== */}
+        {/* ==================== VIEW 5: RABBIT HOLE & CUSTOMIZATION SETTINGS ==================== */}
         {view === 'settings' && (
           <div className="or-view">
+            {/* Full Customization Panel */}
+            <section className="or-card" style={{ marginBottom: 16 }}>
+              <div className="or-card-head">
+                <h2 className="carrot"><Sparkles size={14} /> Customize Everything</h2>
+                <button
+                  className="or-btn sm"
+                  onClick={() => {
+                    setPrefs(DEFAULT_PREFS);
+                    try { localStorage.removeItem('openrabbit_studio_prefs_v1'); } catch {}
+                    notify('Reset all customizations to defaults');
+                  }}
+                >
+                  Reset Defaults
+                </button>
+              </div>
+
+              <div className="or-two-col">
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div className="or-setting-row">
+                    <span>Your Name</span>
+                    <input
+                      className="or-input"
+                      style={{ width: 190 }}
+                      value={prefs.userName}
+                      onChange={(e) => updatePrefs({ userName: e.target.value })}
+                      placeholder="Aiden"
+                    />
+                  </div>
+                  <div className="or-setting-row">
+                    <span>App Brand Name</span>
+                    <input
+                      className="or-input"
+                      style={{ width: 190 }}
+                      value={prefs.brandName}
+                      onChange={(e) => updatePrefs({ brandName: e.target.value })}
+                      placeholder="OpenRabbit"
+                    />
+                  </div>
+                  <div className="or-setting-row">
+                    <span>Tagline</span>
+                    <input
+                      className="or-input"
+                      style={{ width: 190 }}
+                      value={prefs.tagline}
+                      onChange={(e) => updatePrefs({ tagline: e.target.value })}
+                      placeholder="Just ask. Hop to it."
+                    />
+                  </div>
+                  <div className="or-setting-row">
+                    <span>Accent Color</span>
+                    <div className="or-row">
+                      {ACCENT_SWATCHES.map((s) => (
+                        <button
+                          key={s.id}
+                          title={s.label}
+                          className={`or-swatch ${prefs.accent?.toUpperCase() === s.hex ? 'active' : ''}`}
+                          style={{ background: s.hex }}
+                          onClick={() => updatePrefs({ accent: s.hex })}
+                        />
+                      ))}
+                      <input
+                        type="color"
+                        value={prefs.accent}
+                        onChange={(e) => updatePrefs({ accent: e.target.value })}
+                        title="Custom accent hex"
+                        style={{ width: 28, height: 28, border: 'none', background: 'transparent', cursor: 'pointer' }}
+                      />
+                    </div>
+                  </div>
+                  <div className="or-setting-row">
+                    <span>Background Theme</span>
+                    <div className="or-seg">
+                      {BG_THEMES.map((t) => (
+                        <button
+                          key={t.id}
+                          className={prefs.bgTheme === t.id ? 'active' : ''}
+                          onClick={() => updatePrefs({ bgTheme: t.id })}
+                        >
+                          {t.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  <div className="or-setting-row">
+                    <span>Roundness ({prefs.radius}px)</span>
+                    <div className="or-seg">
+                      {[
+                        { r: 8, l: 'Sharp' },
+                        { r: 18, l: 'Soft' },
+                        { r: 26, l: 'Pillowy' },
+                        { r: 34, l: 'Ultra' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.r}
+                          className={prefs.radius === opt.r ? 'active' : ''}
+                          onClick={() => updatePrefs({ radius: opt.r })}
+                        >
+                          {opt.l}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="or-setting-row">
+                    <span>OLED Phosphor</span>
+                    <div className="or-seg">
+                      {[
+                        { id: 'orange', l: 'Orange' },
+                        { id: 'cyan', l: 'Cyan' },
+                        { id: 'mint', l: 'Mint' },
+                        { id: 'white', l: 'White' },
+                      ].map((p) => (
+                        <button
+                          key={p.id}
+                          className={prefs.oledPhosphor === p.id ? 'active' : ''}
+                          onClick={() => updatePrefs({ oledPhosphor: p.id })}
+                        >
+                          {p.l}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="or-setting-row">
+                    <span>Default Stage</span>
+                    <div className="or-seg">
+                      {['rabbit', 'cozmo', 'oled'].map((b) => (
+                        <button
+                          key={b}
+                          className={prefs.defaultBuddy === b ? 'active' : ''}
+                          onClick={() => {
+                            updatePrefs({ defaultBuddy: b });
+                            setR1Buddy(b);
+                          }}
+                        >
+                          {b.toUpperCase()}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="or-setting-row">
+                    <span>Text Scale &amp; Motion</span>
+                    <div className="or-row">
+                      <div className="or-seg">
+                        {[
+                          { s: 0.9, l: 'Compact' },
+                          { s: 1, l: 'Normal' },
+                          { s: 1.12, l: 'Large' },
+                        ].map((opt) => (
+                          <button
+                            key={opt.s}
+                            className={prefs.scale === opt.s ? 'active' : ''}
+                            onClick={() => updatePrefs({ scale: opt.s })}
+                          >
+                            {opt.l}
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        className={`or-btn sm ${prefs.reduceMotion ? 'active' : ''}`}
+                        onClick={() => updatePrefs({ reduceMotion: !prefs.reduceMotion })}
+                      >
+                        {prefs.reduceMotion ? 'Reduced' : 'Fluid'}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="or-setting-row">
+                    <span>Burrow Tiles</span>
+                    <div className="or-chip-grid">
+                      {[
+                        { k: 'pc', l: 'PC' },
+                        { k: 'esp32', l: 'ESP32' },
+                        { k: 'music', l: 'Music' },
+                        { k: 'localAi', l: 'Local AI' },
+                        { k: 'memory', l: 'Memory' },
+                      ].map((t) => (
+                        <button
+                          key={t.k}
+                          className={`or-btn sm ${prefs.showTiles[t.k] ? 'active' : ''}`}
+                          onClick={() => updatePrefs({ showTiles: { [t.k]: !prefs.showTiles[t.k] } })}
+                        >
+                          {t.l}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <textarea
+                className="or-textarea"
+                value={(prefs.quickPrompts || []).join('\n')}
+                onChange={(e) =>
+                  updatePrefs({
+                    quickPrompts: e.target.value
+                      .split('\n')
+                      .map((s) => s.trim())
+                      .filter(Boolean),
+                  })
+                }
+                placeholder="Custom Quick Prompts (one per line)"
+              />
+            </section>
+
             <div className="or-two-col">
               <section className="or-card">
                 <div className="or-setting-row carrot">

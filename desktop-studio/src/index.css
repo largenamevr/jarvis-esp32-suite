@@ -17,6 +17,8 @@
   --gold: #f4c430;
   --rose: #ff4b7d;
   --brown: #261308;
+  --radius-card: 26px;
+  --ui-scale: 1;
   --sans: -apple-system, BlinkMacSystemFont, 'Inter', 'SF Pro Display', 'Segoe UI', Roboto, sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
@@ -24,10 +26,15 @@
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; overflow: hidden; }
 body {
-  background: radial-gradient(circle at 18% 0%, rgba(255, 77, 0, 0.12) 0%, var(--bg) 42%);
+  background: radial-gradient(circle at 18% 0%, color-mix(in srgb, var(--carrot) 14%, transparent) 0%, var(--bg) 42%);
   color: var(--ink);
   font-family: var(--sans);
+  font-size: calc(14px * var(--ui-scale));
   -webkit-font-smoothing: antialiased;
+}
+html[data-reduce-motion="true"] * {
+  animation-duration: 0.001ms !important;
+  transition-duration: 0.001ms !important;
 }
 button, input, select, textarea { font: inherit; }
 
@@ -164,7 +171,7 @@ button, input, select, textarea { font: inherit; }
 .or-card {
   background: var(--panel);
   border: 1px solid var(--line);
-  border-radius: 26px;
+  border-radius: var(--radius-card);
   padding: 18px 20px;
   display: flex;
   flex-direction: column;
@@ -365,7 +372,7 @@ button, input, select, textarea { font: inherit; }
   margin-bottom: 18px;
 }
 .or-tile {
-  border-radius: 26px;
+  border-radius: var(--radius-card);
   padding: 18px 20px;
   min-height: 130px;
   display: flex;
@@ -453,6 +460,16 @@ button, input, select, textarea { font: inherit; }
   font-size: 14px;
   font-weight: 800;
 }
+.or-swatch {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 0.12s, border-color 0.12s;
+}
+.or-swatch:hover { transform: scale(1.12); }
+.or-swatch.active { border-color: #ffffff; transform: scale(1.15); }
 .or-setting-row.carrot {
   background: var(--carrot);
   color: #08080a;

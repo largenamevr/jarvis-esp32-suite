@@ -3,17 +3,23 @@ import React, { useEffect, useRef, useState } from 'react';
 const PHOSPHORS = [
   { id: 'orange', label: 'R1 ORANGE', on: 0xff1058ff },
   { id: 'cyan', label: 'OLED CYAN', on: 0xffffc328 },
+  { id: 'mint', label: 'MINT', on: 0xffa3d910 },
   { id: 'white', label: 'WHITE', on: 0xffffffff },
 ];
 
 /**
  * 60 FPS lockstep 1:1 live pixel mirror of the physical ESP32 SSD1306 OLED (128x64).
- * Click the OLED mirror to cycle phosphor colors (R1 Orange / OLED Cyan / White).
+ * Click the OLED mirror to cycle phosphor colors (R1 Orange / OLED Cyan / Mint / White).
  */
-export default function OledMirror({ paused = false }) {
+export default function OledMirror({ paused = false, phosphor = '' }) {
   const canvasRef = useRef(null);
   const [themeIdx, setThemeIdx] = useState(0);
   const [fps, setFps] = useState(0);
+  useEffect(() => {
+    if (!phosphor) return;
+    const idx = PHOSPHORS.findIndex((p) => p.id === phosphor);
+    if (idx >= 0) setThemeIdx(idx);
+  }, [phosphor]);
   const theme = PHOSPHORS[themeIdx];
 
   useEffect(() => {

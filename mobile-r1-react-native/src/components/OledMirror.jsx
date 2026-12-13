@@ -12,15 +12,22 @@ import {
 const THEMES = [
   { id: 'orange', label: 'R1 ORANGE', r: 255, g: 88, b: 16, hex: '#FF5810' },
   { id: 'cyan', label: 'OLED CYAN', r: 40, g: 195, b: 255, hex: '#28C3FF' },
+  { id: 'mint', label: 'MINT', r: 16, g: 217, b: 163, hex: '#10D9A3' },
   { id: 'white', label: 'PURE WHITE', r: 255, g: 255, b: 255, hex: '#FFFFFF' },
 ];
 
-export default function OledMirror({ esp32Url, accentColor = COLORS.orange }) {
+export default function OledMirror({ esp32Url, accentColor = COLORS.orange, phosphor = '' }) {
   const canvasRef = useRef(null);
   const [themeIdx, setThemeIdx] = useState(0);
   const [transport, setTransport] = useState('connecting');
   const [hasFrame, setHasFrame] = useState(false);
   const [fps, setFps] = useState(0);
+
+  useEffect(() => {
+    if (!phosphor) return;
+    const idx = THEMES.findIndex((t) => t.id === phosphor);
+    if (idx >= 0) setThemeIdx(idx);
+  }, [phosphor]);
 
   const theme = THEMES[themeIdx];
 

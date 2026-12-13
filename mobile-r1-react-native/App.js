@@ -33,8 +33,36 @@ import {
 } from './src/services/jarvisApi';
 
 const STORAGE_KEY = 'openrabbit_mobile_cfg_v2';
+const PREFS_KEY = 'openrabbit_mobile_prefs_v1';
 const BURROW_KEY = 'openrabbit_burrow_v2';
 const HISTORY_KEY = 'openrabbit_history_v2';
+
+const ACCENT_SWATCHES = [
+  { id: 'carrot', label: 'Carrot', hex: '#FF4D00' },
+  { id: 'mint', label: 'Mint', hex: '#10D9A3' },
+  { id: 'violet', label: 'Violet', hex: '#8B5CF6' },
+  { id: 'blue', label: 'Blue', hex: '#2979FF' },
+  { id: 'gold', label: 'Gold', hex: '#F4C430' },
+  { id: 'rose', label: 'Rose', hex: '#FF4B7D' },
+  { id: 'cyan', label: 'Cyan', hex: '#28C3FF' },
+];
+
+const BG_THEMES = [
+  { id: 'amoled', label: 'AMOLED', bg: '#08080A', surface: '#141418', ink: '#26272E' },
+  { id: 'midnight', label: 'Midnight', bg: '#090E1A', surface: '#111829', ink: '#1D2942' },
+  { id: 'charcoal', label: 'Charcoal', bg: '#121010', surface: '#1B1818', ink: '#2A2525' },
+  { id: 'slate', label: 'Slate', bg: '#0E1419', surface: '#151E26', ink: '#212E3A' },
+];
+
+const DEFAULT_PREFS = {
+  userName: 'Aiden',
+  accent: '#FF4D00',
+  bgTheme: 'amoled',
+  radius: 26,
+  oledPhosphor: 'orange',
+  quickPrompts: ['Plan my morning', 'Summarize today’s emails', 'Translate this menu'],
+  widgets: { weather: true, music: true, esp32: true, torch: true, timer: true, translate: true },
+};
 
 const QUICK_PROMPTS = [
   'Plan my morning',
@@ -54,11 +82,11 @@ const MOODS = [
 
 const BURROW_COLORS = [COLORS.apricot, COLORS.violet, COLORS.mint, COLORS.blue, COLORS.gold, COLORS.rose];
 
-function greetingForHour() {
+function greetingForHour(name = 'Aiden') {
   const h = new Date().getHours();
-  if (h < 12) return 'Good morning, Aiden';
-  if (h < 18) return 'Good afternoon, Aiden';
-  return 'Good evening, Aiden';
+  if (h < 12) return `Good morning, ${name}`;
+  if (h < 18) return `Good afternoon, ${name}`;
+  return `Good evening, ${name}`;
 }
 
 function nowTimeLabel() {
@@ -70,7 +98,7 @@ function nowTimeLabel() {
   return `${h}:${m} ${ampm}`;
 }
 
-function ListeningWaveform() {
+function ListeningWaveform({ color = COLORS.carrot }) {
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const id = setInterval(() => setTick((t) => t + 1), 85);
@@ -82,7 +110,7 @@ function ListeningWaveform() {
       {env.map((e, i) => {
         const wave = 0.35 + 0.65 * Math.abs(Math.sin(tick * 0.45 + i * 0.72));
         const h = Math.round(18 + wave * e * 96);
-        return <View key={i} style={[styles.waveBar, { height: h }]} />;
+        return <View key={i} style={[styles.waveBar, { height: h, backgroundColor: color }]} />;
       })}
     </View>
   );
@@ -116,7 +144,24 @@ export default function App() {
   const [flashOn, setFlashOn] = useState(false);
 
   // Settings expandable sections
-  const [openSection, setOpenSection] = useState(''); // '' | 'usb' | 'bt' | 'wifi' | 'rabbithole' | 'esp32'
+  const [openSection, setOpenSection] = useState(''); // '' | 'custom' | 'usb' | 'bt' | 'wifi' | 'rabbithole' | 'esp32'
+  const [prefs, setPrefs] = useState(DEFAULT_PREFS);
+
+  const bgObj = BG_THEMES.find((t) => t.id === prefs.bgTheme) || BG_THEMES[0];
+  const accent = prefs.accent || COLORS.carrot;
+  const cardRadius = prefs.radius ?? 26;
+
+  async function updatePrefs(patch) {
+    setPrefs((prev) => {
+      const next = {
+        ...prev,
+        ...patch,
+        widgets: patch.widgets ? { ...prev.widgets, ...patch.widgets } : prev.widgets,
+      };
+      AsyncStorage.setItem(PREFS_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }
 
   // Conversation, History & Burrow
   const [messages, setMessages] = useState([]);
@@ -159,6 +204,17 @@ export default function App() {
           if (typeof cfg.useEsp32Device === 'boolean') setUseEsp32Device(cfg.useEsp32Device);
           if (cfg.buddy) setBuddy(cfg.buddy);
           if (cfg.memories) setMemories(cfg.memories);
+        }
+        const rawP = await AsyncStorage.getItem(PREFS_KEY);
+        if (rawP) {
+          const parsedP = JSON.parse(rawP);
+          if (parsedP && typeof parsedP === 'object') {
+            setPrefs((prev) => ({
+              ...prev,
+              ...parsedP,
+              widgets: { ...DEFAULT_PREFS.widgets, ...(parsedP.widgets || {}) },
+            }));
+          }
         }
         const rawB = await AsyncStorage.getItem(BURROW_KEY);
         if (rawB) {
@@ -391,11 +447,11 @@ export default function App() {
       : '05:00';
 
   return (
-    <SafeAreaView style={styles.root}>
+    <SafeAreaView style={[styles.root, { backgroundColor: bgObj.bg }]}>
       <StatusBar style="light" />
 
       {!!toast && (
-        <View style={styles.toast}>
+        <View style={[styles.toast, { borderColor: accent }]}>
           <Text style={styles.toastText}>{toast}</Text>
         </View>
       )}
@@ -419,7 +475,7 @@ export default function App() {
                     <Pressable
                       key={item.id}
                       onPress={() => switchBuddy(item.id)}
-                      style={[styles.miniBtn, buddy === item.id && styles.miniBtnActive]}
+                      style={[styles.miniBtn, buddy === item.id && { backgroundColor: accent }]}
                     >
                       <Text style={styles.miniBtnText}>{item.label}</Text>
                     </Pressable>
@@ -427,27 +483,27 @@ export default function App() {
                 </View>
               </View>
 
-              <Text style={styles.greeting}>{greetingForHour()}</Text>
+              <Text style={styles.greeting}>{greetingForHour(prefs.userName || 'Aiden')}</Text>
               <Text style={styles.subGreeting}>What can I help with?</Text>
 
-              <View style={styles.buddyStage}>
+              <View style={[styles.buddyStage, { backgroundColor: bgObj.surface, borderRadius: cardRadius }]}>
                 {buddy === 'mirror' ? (
-                  <OledMirror esp32Url={esp32Url} accentColor={COLORS.carrot} />
+                  <OledMirror esp32Url={esp32Url} accentColor={accent} phosphor={prefs.oledPhosphor} />
                 ) : (
                   <RabbitBuddy
                     buddy={buddy}
                     mood={mood}
-                    accentColor={COLORS.carrot}
+                    accentColor={accent}
                     onPet={handlePet}
                   />
                 )}
               </View>
 
               <View style={styles.promptStack}>
-                {QUICK_PROMPTS.map((q) => (
+                {(prefs.quickPrompts || QUICK_PROMPTS).map((q) => (
                   <Pressable
                     key={q}
-                    style={({ pressed }) => [styles.promptChip, pressed && styles.pressed]}
+                    style={({ pressed }) => [styles.promptChip, { backgroundColor: bgObj.surface }, pressed && styles.pressed]}
                     onPress={() => handleSendChat(q)}
                   >
                     <Text style={styles.promptChipText}>{q}</Text>
@@ -458,7 +514,7 @@ export default function App() {
 
             <View style={styles.askInputBar}>
               <TextInput
-                style={styles.askInput}
+                style={[styles.askInput, { backgroundColor: bgObj.ink }]}
                 value={chatInput}
                 onChangeText={setChatInput}
                 placeholder="Hold to talk, or type"
@@ -466,7 +522,7 @@ export default function App() {
                 onSubmitEditing={() => handleSendChat()}
               />
               <Pressable
-                style={({ pressed }) => [styles.carrotCircleBtn, pressed && styles.pressed]}
+                style={({ pressed }) => [styles.carrotCircleBtn, { backgroundColor: accent }, pressed && styles.pressed]}
                 onPress={() => (chatInput.trim() ? handleSendChat() : toggleListeningMode())}
               >
                 <Text style={styles.carrotBtnText}>{chatInput.trim() ? '↑' : '◉'}</Text>
@@ -477,8 +533,8 @@ export default function App() {
 
         {tab === 0 && askView === 'listening' && (
           <View style={styles.listenScreen}>
-            <Text style={styles.listenTitle}>Listening</Text>
-            <ListeningWaveform />
+            <Text style={[styles.listenTitle, { color: accent }]}>Listening</Text>
+            <ListeningWaveform color={accent} />
             <Text style={styles.listenPrompt}>
               {chatInput.trim() ? `“${chatInput.trim()}”` : '“What’s the best way to get to the airport?”'}
             </Text>
@@ -653,68 +709,80 @@ export default function App() {
             {/* 2-Column Vibrant OpenRabbit Widget Grid */}
             {burrowFilter !== 'saved' && (
               <View style={styles.burrowGrid}>
-                <Pressable
-                  style={({ pressed }) => [styles.burrowCard, { backgroundColor: COLORS.apricot }, pressed && styles.pressed]}
-                  onPress={() => handleSendChat('What is the weather like today?')}
-                >
-                  <Text style={styles.burrowKickerDark}>WEATHER</Text>
-                  <Text style={styles.burrowBigDark}>54°</Text>
-                </Pressable>
+                {prefs.widgets.weather && (
+                  <Pressable
+                    style={({ pressed }) => [styles.burrowCard, { backgroundColor: COLORS.apricot, borderRadius: cardRadius }, pressed && styles.pressed]}
+                    onPress={() => handleSendChat('What is the weather like today?')}
+                  >
+                    <Text style={styles.burrowKickerDark}>WEATHER</Text>
+                    <Text style={styles.burrowBigDark}>54°</Text>
+                  </Pressable>
+                )}
 
-                <Pressable
-                  style={({ pressed }) => [styles.burrowCard, { backgroundColor: COLORS.violet }, pressed && styles.pressed]}
-                  onPress={() => {
-                    const res = window.JarvisPhone?.mediaToggle?.() || 'Media toggled';
-                    showToast(res);
-                  }}
-                >
-                  <Text style={styles.burrowKickerLight}>MUSIC</Text>
-                  <Text style={styles.burrowBigLight}>Play / Pause</Text>
-                </Pressable>
+                {prefs.widgets.music && (
+                  <Pressable
+                    style={({ pressed }) => [styles.burrowCard, { backgroundColor: COLORS.violet, borderRadius: cardRadius }, pressed && styles.pressed]}
+                    onPress={() => {
+                      const res = window.JarvisPhone?.mediaToggle?.() || 'Media toggled';
+                      showToast(res);
+                    }}
+                  >
+                    <Text style={styles.burrowKickerLight}>MUSIC</Text>
+                    <Text style={styles.burrowBigLight}>Play / Pause</Text>
+                  </Pressable>
+                )}
 
-                <Pressable
-                  style={({ pressed }) => [styles.burrowCard, { backgroundColor: COLORS.mint }, pressed && styles.pressed]}
-                  onPress={() => {
-                    setBuddy('mirror');
-                    setTab(0);
-                    setAskView('home');
-                  }}
-                >
-                  <Text style={styles.burrowKickerDark}>ESP32 OLED</Text>
-                  <Text style={styles.burrowBigDark}>{linkLabel}</Text>
-                </Pressable>
+                {prefs.widgets.esp32 && (
+                  <Pressable
+                    style={({ pressed }) => [styles.burrowCard, { backgroundColor: COLORS.mint, borderRadius: cardRadius }, pressed && styles.pressed]}
+                    onPress={() => {
+                      setBuddy('mirror');
+                      setTab(0);
+                      setAskView('home');
+                    }}
+                  >
+                    <Text style={styles.burrowKickerDark}>ESP32 OLED</Text>
+                    <Text style={styles.burrowBigDark}>{linkLabel}</Text>
+                  </Pressable>
+                )}
 
-                <Pressable
-                  style={({ pressed }) => [styles.burrowCard, { backgroundColor: COLORS.blue }, pressed && styles.pressed]}
-                  onPress={() => {
-                    const next = !flashOn;
-                    setFlashOn(next);
-                    const res = window.JarvisPhone?.setFlashlight?.(next) || (next ? 'Torch ON' : 'Torch OFF');
-                    showToast(res);
-                  }}
-                >
-                  <Text style={styles.burrowKickerLight}>TORCH</Text>
-                  <Text style={styles.burrowBigLight}>{flashOn ? 'On' : 'Off'}</Text>
-                </Pressable>
+                {prefs.widgets.torch && (
+                  <Pressable
+                    style={({ pressed }) => [styles.burrowCard, { backgroundColor: COLORS.blue, borderRadius: cardRadius }, pressed && styles.pressed]}
+                    onPress={() => {
+                      const next = !flashOn;
+                      setFlashOn(next);
+                      const res = window.JarvisPhone?.setFlashlight?.(next) || (next ? 'Torch ON' : 'Torch OFF');
+                      showToast(res);
+                    }}
+                  >
+                    <Text style={styles.burrowKickerLight}>TORCH</Text>
+                    <Text style={styles.burrowBigLight}>{flashOn ? 'On' : 'Off'}</Text>
+                  </Pressable>
+                )}
 
-                <Pressable
-                  style={({ pressed }) => [styles.burrowCard, { backgroundColor: COLORS.gold }, pressed && styles.pressed]}
-                  onPress={() => {
-                    setTimerSec(timerSec > 0 ? 0 : 300);
-                    showToast(timerSec > 0 ? 'Timer cleared' : '5 min timer started');
-                  }}
-                >
-                  <Text style={styles.burrowKickerDark}>TIMER</Text>
-                  <Text style={styles.burrowBigDark}>{timerLabel}</Text>
-                </Pressable>
+                {prefs.widgets.timer && (
+                  <Pressable
+                    style={({ pressed }) => [styles.burrowCard, { backgroundColor: COLORS.gold, borderRadius: cardRadius }, pressed && styles.pressed]}
+                    onPress={() => {
+                      setTimerSec(timerSec > 0 ? 0 : 300);
+                      showToast(timerSec > 0 ? 'Timer cleared' : '5 min timer started');
+                    }}
+                  >
+                    <Text style={styles.burrowKickerDark}>TIMER</Text>
+                    <Text style={styles.burrowBigDark}>{timerLabel}</Text>
+                  </Pressable>
+                )}
 
-                <Pressable
-                  style={({ pressed }) => [styles.burrowCard, { backgroundColor: COLORS.rose }, pressed && styles.pressed]}
-                  onPress={() => handleSendChat('Translate "Check, please" into Spanish')}
-                >
-                  <Text style={styles.burrowKickerDark}>TRANSLATE</Text>
-                  <Text style={styles.burrowBigDark}>Hola</Text>
-                </Pressable>
+                {prefs.widgets.translate && (
+                  <Pressable
+                    style={({ pressed }) => [styles.burrowCard, { backgroundColor: COLORS.rose, borderRadius: cardRadius }, pressed && styles.pressed]}
+                    onPress={() => handleSendChat('Translate "Check, please" into Spanish')}
+                  >
+                    <Text style={styles.burrowKickerDark}>TRANSLATE</Text>
+                    <Text style={styles.burrowBigDark}>Hola</Text>
+                  </Pressable>
+                )}
               </View>
             )}
 
@@ -739,10 +807,163 @@ export default function App() {
           </ScrollView>
         )}
 
-        {/* ==================== TAB 3: SETTINGS (Canva Slide 4) ==================== */}
+        {/* ==================== TAB 3: SETTINGS (Canva Slide 4 + Full Customization) ==================== */}
         {tab === 3 && (
           <ScrollView contentContainerStyle={styles.screenPad}>
             <Text style={styles.pageTitle}>Settings</Text>
+
+            {/* Customize Everything Row */}
+            <Pressable
+              style={[styles.settingRow, { backgroundColor: bgObj.surface, borderRadius: cardRadius }]}
+              onPress={() => setOpenSection(openSection === 'custom' ? '' : 'custom')}
+            >
+              <Text style={styles.settingName}>Customize Everything</Text>
+              <Text style={[styles.settingVal, { color: accent }]}>{bgObj.label} · {cardRadius}px</Text>
+            </Pressable>
+            {openSection === 'custom' && (
+              <View style={[styles.expandBox, { borderRadius: cardRadius }]}>
+                <Text style={styles.fieldLabel}>Your Name (Greeting)</Text>
+                <TextInput
+                  style={styles.fieldInput}
+                  value={prefs.userName}
+                  onChangeText={(v) => updatePrefs({ userName: v })}
+                  placeholder="Aiden"
+                  placeholderTextColor={COLORS.muted}
+                />
+
+                <Text style={styles.fieldLabel}>Accent Color</Text>
+                <View style={styles.moodGrid}>
+                  {ACCENT_SWATCHES.map((s) => (
+                    <Pressable
+                      key={s.id}
+                      onPress={() => updatePrefs({ accent: s.hex })}
+                      style={[
+                        styles.darkChip,
+                        { backgroundColor: s.hex, borderColor: prefs.accent === s.hex ? '#FFFFFF' : s.hex },
+                      ]}
+                    >
+                      <Text style={[styles.darkChipText, { color: '#08080A' }]}>{s.label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Text style={styles.fieldLabel}>Background Theme</Text>
+                <View style={styles.moodGrid}>
+                  {BG_THEMES.map((t) => (
+                    <Pressable
+                      key={t.id}
+                      onPress={() => updatePrefs({ bgTheme: t.id })}
+                      style={[
+                        styles.darkChip,
+                        prefs.bgTheme === t.id && { backgroundColor: accent, borderColor: accent },
+                      ]}
+                    >
+                      <Text style={[styles.darkChipText, prefs.bgTheme === t.id && { color: '#08080A' }]}>
+                        {t.label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Text style={styles.fieldLabel}>Corner Roundness</Text>
+                <View style={styles.moodGrid}>
+                  {[
+                    { r: 10, l: 'Sharp' },
+                    { r: 20, l: 'Soft' },
+                    { r: 26, l: 'Pillowy' },
+                    { r: 34, l: 'Ultra' },
+                  ].map((opt) => (
+                    <Pressable
+                      key={opt.r}
+                      onPress={() => updatePrefs({ radius: opt.r })}
+                      style={[
+                        styles.darkChip,
+                        cardRadius === opt.r && { backgroundColor: accent, borderColor: accent },
+                      ]}
+                    >
+                      <Text style={[styles.darkChipText, cardRadius === opt.r && { color: '#08080A' }]}>
+                        {opt.l}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Text style={styles.fieldLabel}>OLED Mirror Phosphor</Text>
+                <View style={styles.moodGrid}>
+                  {[
+                    { id: 'orange', l: 'Orange' },
+                    { id: 'cyan', l: 'Cyan' },
+                    { id: 'mint', l: 'Mint' },
+                    { id: 'white', l: 'White' },
+                  ].map((p) => (
+                    <Pressable
+                      key={p.id}
+                      onPress={() => updatePrefs({ oledPhosphor: p.id })}
+                      style={[
+                        styles.darkChip,
+                        prefs.oledPhosphor === p.id && { backgroundColor: accent, borderColor: accent },
+                      ]}
+                    >
+                      <Text style={[styles.darkChipText, prefs.oledPhosphor === p.id && { color: '#08080A' }]}>
+                        {p.l}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Text style={styles.fieldLabel}>Burrow Widgets</Text>
+                <View style={styles.moodGrid}>
+                  {[
+                    { k: 'weather', l: 'Weather' },
+                    { k: 'music', l: 'Music' },
+                    { k: 'esp32', l: 'ESP32' },
+                    { k: 'torch', l: 'Torch' },
+                    { k: 'timer', l: 'Timer' },
+                    { k: 'translate', l: 'Translate' },
+                  ].map((w) => (
+                    <Pressable
+                      key={w.k}
+                      onPress={() => updatePrefs({ widgets: { [w.k]: !prefs.widgets[w.k] } })}
+                      style={[
+                        styles.darkChip,
+                        prefs.widgets[w.k] && { backgroundColor: accent, borderColor: accent },
+                      ]}
+                    >
+                      <Text style={[styles.darkChipText, prefs.widgets[w.k] && { color: '#08080A' }]}>
+                        {w.l}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                <Text style={styles.fieldLabel}>Quick Prompts (comma separated)</Text>
+                <TextInput
+                  style={styles.fieldInput}
+                  value={(prefs.quickPrompts || []).join(', ')}
+                  onChangeText={(v) =>
+                    updatePrefs({
+                      quickPrompts: v
+                        .split(',')
+                        .map((s) => s.trim())
+                        .filter(Boolean),
+                    })
+                  }
+                  placeholder="Plan my morning, Summarize emails..."
+                  placeholderTextColor={COLORS.muted}
+                />
+
+                <Pressable
+                  style={[styles.darkChip, { alignSelf: 'flex-start', marginTop: 12, borderColor: COLORS.rose }]}
+                  onPress={() => {
+                    setPrefs(DEFAULT_PREFS);
+                    AsyncStorage.removeItem(PREFS_KEY).catch(() => {});
+                    showToast('Reset customizations to defaults');
+                  }}
+                >
+                  <Text style={[styles.darkChipText, { color: COLORS.rose }]}>Reset Defaults</Text>
+                </Pressable>
+              </View>
+            )}
 
             {/* USB OTG Row */}
             <Pressable
@@ -872,9 +1093,9 @@ export default function App() {
               </View>
             )}
 
-            {/* Rabbit Hole Row (Exact Carrot-orange highlighted row from Canva Slide 4!) */}
+            {/* Rabbit Hole Row (Exact Accent-highlighted row from Canva Slide 4!) */}
             <Pressable
-              style={[styles.settingRow, styles.rabbitHoleRow]}
+              style={[styles.settingRow, { backgroundColor: accent, borderRadius: cardRadius }]}
               onPress={() => setOpenSection(openSection === 'rabbithole' ? '' : 'rabbithole')}
             >
               <Text style={styles.rabbitHoleName}>Rabbit hole</Text>
@@ -1043,8 +1264,8 @@ export default function App() {
                 setTab(item.id);
               }}
             >
-              <View style={[styles.tabDot, active && styles.tabDotActive]} />
-              <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{item.label}</Text>
+              <View style={[styles.tabDot, active && { backgroundColor: accent, width: 12, height: 12 }]} />
+              <Text style={[styles.tabLabel, active && { color: accent, fontWeight: '900' }]}>{item.label}</Text>
             </Pressable>
           );
         })}
